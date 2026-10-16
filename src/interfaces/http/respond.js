@@ -5,7 +5,7 @@
  * 这样前端只需要读 JSON，不必区分网络层错误与业务错误。
  */
 
-export const JSON_HEADERS = {
+const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
 };
@@ -18,7 +18,7 @@ export function json(res, code, payload) {
 }
 
 /** 读请求体；上限 2 MiB（与旧实现一致），超限直接断开 */
-export function readBody(req) {
+function readBody(req) {
   return new Promise((resolve, reject) => {
     let buf = '';
     req.on('data', (d) => {

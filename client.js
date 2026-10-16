@@ -60,7 +60,6 @@ async function jpost(p, body) {
   return r.json();
 }
 
-exports.API = API;
 exports.jget = jget;
 exports.jpost = jpost;
       },
@@ -96,7 +95,6 @@ function useStore(store) {
   return v;
 }
 
-exports.makeStore = makeStore;
 exports.overlay = overlay;
 exports.sidebarPref = sidebarPref;
 exports.useStore = useStore;
@@ -390,8 +388,6 @@ exports.STATE_LABEL = STATE_LABEL;
 exports.REASON_LABEL = REASON_LABEL;
 exports.DELETE_REASONS = DELETE_REASONS;
 exports.isDeleteReason = isDeleteReason;
-exports.CONTENT_OPTIONS = CONTENT_OPTIONS;
-exports.DELETE_OPTIONS = DELETE_OPTIONS;
 exports.BULK_LABEL = BULK_LABEL;
 exports.optionsFor = optionsFor;
       },

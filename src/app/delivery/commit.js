@@ -15,8 +15,8 @@
  */
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { clip, ts } from '../shared/format.js';
-import { logTransfer } from './log-transfer.js';
+import { clip, ts } from '../../shared/format.js';
+import { logTransfer } from '../log-transfer.js';
 
 const REJECTED = /non-fast-forward|fetch first|\[rejected\]|stale info|cannot lock ref/i;
 

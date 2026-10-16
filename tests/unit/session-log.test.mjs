@@ -12,7 +12,7 @@ import zlib from 'node:zlib';
 import { step, finish } from '../helpers/harness.mjs';
 import {
   decodeSessionLog, validateSessionLog, inspectSessionLog, mergeSessionLog,
-  rewriteSessionId, eventCount,
+  rewriteSessionId,
 } from '../../src/domain/session-log.js';
 
 /* ================= 最小 zstd 端口（局部 helper） ================= */
@@ -103,9 +103,6 @@ await step('合法日志：decode 出表头，validate 通过，行数正确', (
   assert.equal(ins.ok, true);
   assert.equal(ins.decoded.header.id, 'session-aaa');
 
-  assert.equal(eventCount(d.parsed), 3);
-  assert.equal(eventCount(d.rows), 3);
-  assert.equal(eventCount(null), 0);
 });
 
 await step('压缩日志：端口注入时一样解码（且未压缩路径不受影响）', () => {

@@ -7,7 +7,7 @@
  */
 import { useState, useEffect } from './react.js';
 
-export function makeStore(initial) {
+function makeStore(initial) {
   const s = {
     value: initial,
     listeners: new Set(),

@@ -12,14 +12,14 @@
 import path from 'node:path';
 import { clip, ts } from '../shared/format.js';
 import { ok } from '../ports/git-port.js';
-import { remoteTree } from './git-queries.js';
+import { remoteTree } from './git.js';
 import { readSnapshot } from './snapshot.js';
 import { buildPlan } from '../domain/plan.js';
 import { classifySessionWrite, verifyAfterWrite, shrinksLocal } from '../domain/session-guard.js';
 import { isRegenerableCache } from '../shared/dsh-layout.js';
-import { readBlob } from './git-read.js';
+import { readBlob } from './git.js';
 import { createThreeWayMerge } from './text-merge.js';
-import { decisionMap, pathIsMuted, pendingPathSet } from './sync-prefs.js';
+import { decisionMap, pathIsMuted, pendingPathSet } from './prefs.js';
 import { workspaceTargets } from './scope.js';
 
 /**

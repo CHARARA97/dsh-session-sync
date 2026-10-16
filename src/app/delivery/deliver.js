@@ -8,16 +8,16 @@
  * 每次 `deliver` 都重新读快照、重新算计划 —— 远端动了，计划就得重算。
  */
 import path from 'node:path';
-import { readSnapshot } from './snapshot.js';
-import { buildPlan } from '../domain/plan.js';
-import { buildDeliveryCommit } from './delivery-commit.js';
-import { pushDelivery } from './delivery-commit.js';
-import { readBlob } from './git-read.js';
-import { createThreeWayMerge } from './text-merge.js';
+import { readSnapshot } from '../snapshot.js';
+import { buildPlan } from '../../domain/plan.js';
+import { buildDeliveryCommit } from './commit.js';
+import { pushDelivery } from './commit.js';
+import { readBlob } from '../git.js';
+import { createThreeWayMerge } from '../text-merge.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, home:string,
- *          zstd:import('../ports/zstd-port.js').ZstdPort}} deps
+ *          zstd:import('../../ports/zstd-port.js').ZstdPort}} deps
  */
 export function createDeliverer({ git, fs, stores, home, zstd }) {
   // 三路合并只在临时文件上做，与具体仓库无关；cwd 取主仓库即可

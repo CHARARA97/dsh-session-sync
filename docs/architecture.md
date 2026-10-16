@@ -53,24 +53,35 @@ src/
    │  └─ zstd-node/
    │     └─ index.js
    ├─ app/
+   │  ├─ conflicts/
+   │  │  ├─ delivery-side.js
+   │  │  ├─ force.js
+   │  │  ├─ index.js
+   │  │  ├─ pull-side.js
+   │  │  ├─ resolve.js
+   │  │  └─ store.js
+   │  ├─ delivery/
+   │  │  ├─ commit.js
+   │  │  └─ deliver.js
+   │  ├─ workspaces/
+   │  │  ├─ ignore-file.js
+   │  │  ├─ index.js
+   │  │  ├─ mirror.js
+   │  │  ├─ pull.js
+   │  │  └─ push.js
    │  ├─ align.js
-   │  ├─ deliver.js
-   │  ├─ delivery-commit.js
-   │  ├─ git-queries.js
-   │  ├─ git-read.js
+   │  ├─ git.js
    │  ├─ log-transfer.js
-   │  ├─ pull-main.js
-   │  ├─ push-main.js
+   │  ├─ prefs.js
+   │  ├─ pull.js
+   │  ├─ push.js
    │  ├─ repo-setup.js
-   │  ├─ resolve.js
    │  ├─ run-manager.js
    │  ├─ scope.js
    │  ├─ session-repair.js
    │  ├─ snapshot.js
    │  ├─ status.js
-   │  ├─ sync-prefs.js
-   │  ├─ text-merge.js
-   │  └─ workspaces.js
+   │  └─ text-merge.js
    ├─ composition/
    │  └─ create-engine.js
    ├─ domain/
@@ -153,11 +164,14 @@ tests/
       ├─ adapters.test.mjs
       ├─ dependency-rules.test.mjs
       ├─ domain.test.mjs
+      ├─ exports.test.mjs
       ├─ plan.test.mjs
+      ├─ ports.test.mjs
       ├─ resolve.test.mjs
       ├─ session-guard.test.mjs
       ├─ session-log.test.mjs
       ├─ status.test.mjs
+      ├─ structure.test.mjs
       └─ workspaces.test.mjs
 docs/
    ├─ HANDOFF.md
@@ -174,15 +188,19 @@ locale/
 
 | 模块 | 职责 | 关键导出 |
 | --- | --- | --- |
-| `classify.js` | 规格表 A：`(B, L, R)` → `A1..A13` | `classifyState(b,l,r)`、`STATE_LABEL` |
-| `unit.js` | 单元形状与类型判定、路径谓词 | `unitKindOf`、`isSessionLogPath`、`isRegenerableCache`、`sessionIdOfPath`、`sessionCacheIdOf`、`holdReasonText` |
-| `session-log.js` | 表头/解码/seq 校验/严格后缀合并/复制成新会话 | `decodeSessionLog`、`validateSessionLog`、`mergeSessionLog`、`duplicateSessionLog`、`sessionSlugFromCwd` |
-| `session-guard.js` | **「只增不减」不变量**：写前分类、超集校验、快进前预检、修复预览 | `SessionLogGuard` |
-| `merge-policy.js` | 规格表 B/C：单元状态 → `overlay / hold / protect / passthrough` | `policyFor(unit, direction)` |
-| `plan.js` | **唯一策略**：快照 → 计划 | `buildPlan(snapshot, direction)` |
-| `ignore.js` | 忽略规则模型与匹配（会话 / 工作区 / 文件规则） | `matchIgnore`、`parseIgnoreRules` |
-| `decisions.js` | 已记住裁决的语义：何时记住、何时失效 | `decisionKey`、`isDeleteReason`、`rememberChoice` |
-| `paths.js` | slug、主目录前缀重映射、工作区路径解析优先级 | `sessionSlugFromCwd`、`remapHomePrefix`、`resolveWorkspacePath` |
+| `classify.js` | 规格表 A：`(B, L, R)` → `A1..A13`；状态文案与排序权重 | `classifyState`、`STATE_LABEL`、`NEEDS_DECISION_STATES`、`STATE_RANK` |
+| `unit.js` | 单元类型判定、二进制判据、停手原因文案 | `unitKindOf`、`looksBinary`、`holdReasonText`、`HOLD_REASONS`、`DELETE_REASONS`、`isSessionLogPath` |
+| `session-log.js` | 表头 / 解码 / seq 校验 / 严格后缀合并 / 换 id | `decodeSessionLog`、`validateSessionLog`、`inspectSessionLog`、`mergeSessionLog`、`rewriteSessionId`、`encodeSessionText` |
+| `session-guard.js` | **「只增不减」不变量**：写前分类、超集校验、快进前预检、写后复核、截断修复 | `classifySessionWrite`、`isSuperset`、`shrinksLocal`、`verifyAfterWrite`、`previewRepair`、`applyRepair` |
+| `merge-policy.js` | 规格表 B/C：单元状态 → 动作（`ours`/`delete`/`merge`/`cache-ours`/`keep-remote`/`passthrough`/`protect`/`protect-hold`） | `ACTION`、`deliveryAction`、`retrievalAction` |
+| `plan.js` | **唯一策略**：快照 → 计划（push / pull 共用）；内容层合并 | `buildPlan`、`planDelivery`、`planRetrieval`、`mergeUnitContent` |
+| `ignore.js` | 忽略规则的**合并顺序** + 「这个路径在本机被静音了吗」 | `mergeIgnoreRules`、`isMutedPath` |
+| `decisions.js` | 已记住的裁决意味着什么（`delete` / `keep` / 还要问） | `decisionKey`、`isDeleteReason`、`decisionState` |
+| `paths.js` | 工作区在本机的路径解析优先级；再导出 slug 与主目录重映射 | `resolveWorkspacePath` |
+
+> `ignore.js` **故意不实现 gitignore 匹配**：真正生效的是 git 读影子仓库的 `info/exclude`，
+> 在 domain 里再写一遍只会与 git 的语义悄悄分叉（这里曾经有一段半正确的匹配器，
+> 没有任何生产代码在用，已删除）。
 
 **纯度的含义**：`plan.js` 拿到的是一个已经读好的 `RepoSnapshot`（含三棵树、文件状态、忽略集、
 待裁决集、已记裁决），返回一个 `SyncPlan`。它不知道 git 怎么调、文件在哪、远端叫什么。
@@ -236,9 +254,9 @@ SyncPlan = {
 | 不变量 | 所有者 |
 | --- | --- |
 | 会话日志只增不减 | `domain/session-guard.js`（唯一实现；app 层只调用） |
-| push 不碰本机工作树 / HEAD / 真实 index | `app/delivery-commit.js`（只用临时索引）+ 该文件的单测 |
-| 交付提交双父 | `app/delivery-commit.js` |
-| main 立即可信、本机只落后 | `domain/plan.js` + `app/pull-main.js`（快进前预检） |
+| push 不碰本机工作树 / HEAD / 真实 index | `app/delivery/commit.js`（只用临时索引）+ 该文件的单测 |
+| 交付提交双父 | `app/delivery/commit.js` |
+| main 立即可信、本机只落后 | `domain/plan.js` + `app/pull.js`（快进前预检） |
 | 删除不自动传播 | `domain/merge-policy.js`（A9/A11/A12/A13 → hold） |
 | 忽略是本机专属 | `adapters/stores-file`（写 `<HOME>/.chat-sync/ignore.json`，永不入交付树） |
 
@@ -304,3 +322,47 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
    内置的零依赖打包器（产物已验证可加载）。装了 esbuild 之后请跑一次 `npm test` 复核。
 2. **界面外观**：客户端测试用的是自写的最小 React 替身，能挡住"渲染抛错导致槽位空白"，
    但**不能验证外观**。切过去之后请在真界面里看一眼。
+
+## 10. 新代码该放哪里（决策表）
+
+先问一个问题：**这段代码要不要碰 IO（磁盘 / 进程 / 网络）？**
+
+| 你想做的事 | 放哪里 | 判据 |
+| --- | --- | --- |
+| 新增一种「单元状态」的判定 | `domain/classify.js` | 纯函数，输入三个 sha，输出状态码 |
+| 改变某个状态在两个方向上的行为 | `domain/merge-policy.js` | **只有这一处**允许写「状态 → 动作」 |
+| 新增一种「内容能不能自动合并」的规则 | `domain/plan.js` 的 `mergeUnitContent` | 只处理 Buffer，读取通过注入的 `readBlob` |
+| 新增一个「只增不减」的检查 | `domain/session-guard.js` | 不变量只在这里实现，别在 app 层再写一份 |
+| 新增一个纯计算（路径、slug、忽略语义、裁决记忆） | `domain/*.js` 或 `shared/*.js` | domain 放业务判定，shared 放通用工具 |
+| 要给 git / fs / zstd / 磁盘布局换一种实现（例如换 libgit2、加内存实现） | `adapters/<端口名>/index.js` | 先改 `ports/<名>-port.js` 的契约 |
+| 新增一步业务流程（例：导出为 tar） | `app/` 下新的用例文件 | 只 import domain / ports / shared / 同层 app |
+| 给现有流程加一步 | 改对应的 `app/*.js` | 若这段逻辑 push 与 pull 都要用，抽成 `app/` 里的独立小模块（像 `delivery/`） |
+| 新增一个工作区相关能力 | `app/workspaces/` | 影子仓库、忽略文件、推送、取回各自的文件 |
+| 新增冲突处理方式 | `app/conflicts/` | 暂存 / 分派 / 取回侧 / 推送侧 / 强制覆盖各自的文件 |
+| 新增 HTTP 接口 | `interfaces/http/routes.js` | 只做解析 + 调用用例 + 塑形，判定不写在这里 |
+| 新增 agent 工具动作 | `interfaces/agent/tool.js` | 与界面共用同一套用例 |
+| 新增界面组件 | `src/interfaces/client/components/` | 纯展示；状态与动作放 `state/` |
+| 新增界面状态逻辑 | `src/interfaces/client/state/panel-state.js` | 纯 reducer，可脱离 React 单测 |
+| 改客户端的 HTTP 载荷理解 | `src/interfaces/client/api.js` 或 `conflict-options.js` | 契约集中在这些文件，别散在组件里 |
+
+**三个不要**：
+
+1. **不要在 app 层再写一份判定**。判定只属于 domain；app 只做「读、调、写、报」。
+2. **不要为了图快在 adapters 里塞业务**。适配器只翻译 IO，不认识「A4」「只增不减」这些概念。
+3. **不要让接口层直接 import 适配器**。装配只发生在 `composition/`，其余一律通过端口注入 ——
+   这条由 `tests/unit/dependency-rules.test.mjs` 强制，越界会直接测试失败。
+
+## 11. 命名与规模约定
+
+| 约定 | 内容 | 由谁强制 |
+| --- | --- | --- |
+| 文件名 | 全小写，单词用 `-` 连接（`repo-setup.js`、`text-merge.js`） | `tests/unit/structure.test.mjs` |
+| 单文件规模 | 不超过 400 行 | 同上 |
+| 目录用途 | 每个目录只放同一层的代码；`app/` 下的子目录按**用例**分，不按技术分 | 同上 + 评审 |
+| 工厂命名 | `createXxx({ 依赖... })` 返回普通对象；不用 class、不用 DI 容器 | 评审 |
+| 文件头 | 每个文件开头一段注释说明「为什么存在」，不是「这里有什么」 | 评审 |
+| 端口完整性 | 每个端口必须有对应的完整性断言（方法名从 `ports/` 的 `*_PORT_METHODS` 读，不手抄） | `tests/unit/adapters.test.mjs` |
+
+**为什么把「400 行」写死**：这次重构的起点就是一个 3117 行的类，
+而把同一套策略抄了四份的代价是两次真实的数据事故。
+行数上限不是审美，是为了让「新加一个分支」这种事没法再悄悄散到四个地方。

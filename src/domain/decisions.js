@@ -29,73 +29,26 @@ export function isDeleteReason(reason) {
   return DELETE_REASONS.includes(String(reason ?? ''));
 }
 
-/** 取出某条原始记录（不规范化），内部使用。 */
-function rawDecision(decisions, repo, path) {
-  if (!decisions) return null;
-  const key = decisionKey(repo, path);
-  const d = typeof decisions.get === 'function' ? decisions.get(key) : decisions[key];
-  return d && typeof d === 'object' ? d : null;
-}
-
 /**
- * 已记住的裁决，规范成两个值：
- *   - `'delete'` —— 存的就是 delete；
- *   - `'keep'`   —— **任何其他**非空 choice 都按"保持现状"理解；
- *   - `null`     —— 没有记忆。
+ * 一条已记住的裁决意味着什么 —— **这条规则只有这一份实现**。
  *
- * 把 `local` / `remote` / `both` 这类"不该出现在删除类里"的旧值也归一成 `'keep'`，
- * 是对旧实现行为的忠实还原：那边只判 `choice === 'delete'`，其余一律当"不再传播删除"。
+ *   - `'delete'` —— 存的就是 `delete`；
+ *   - `'keep'`   —— **任何其他**非空记录都按"保持现状"理解；
+ *   - `'ask'`    —— 没有记忆，还得问用户。
  *
- * @param {object|Map<string,object>} decisions
- * @returns {'delete'|'keep'|null}
+ * 为什么 `'keep'` 的门槛是"有记录"而不是"choice === 'keep'"：
+ * 早期版本或别处可能写入 `local` / `remote` / `both` 这些**在删除类里没有意义**的脏值。
+ * 只认 `keep` 的话，这些脏值会让同一条删除冲突被**永远重复追问**；
+ * 反过来，把它们一律当成"用户已经回答过、不要再传播删除"是安全的
+ * —— 最坏结果是"删除没有同步过去"，而不是"数据被误删"。
+ *
+ * 注意 `{}`（有记录但没有 choice）同样算"已回答" → `'keep'`，这与
+ * merge-policy 改造前的内联判定（`if (decision) …`）逐字等价。
+ *
+ * @param {{choice?:string}|null|undefined} decision 单条裁决记录
+ * @returns {'delete'|'keep'|'ask'}
  */
-export function rememberedChoice(decisions, repo, path) {
-  const d = rawDecision(decisions, repo, path);
-  if (!d || typeof d.choice !== 'string' || d.choice === '') return null;
-  return d.choice === 'delete' ? 'delete' : 'keep';
+export function decisionState(decision) {
+  if (!decision) return 'ask';
+  return decision.choice === 'delete' ? 'delete' : 'keep';
 }
-
-/**
- * 还要不要再问一次这个删除？
- *
- * **旧实现的关键细节**：A9 / A12 分支里只要这个键上有*任何*已记住的决定，
- * 就视为"用户已经回答过"，直接保持现状 —— 而不是只认 `keep`。
- * 理由很实际：早期版本或别处可能写入 `local` / `remote` / `both`，
- * 只认 `keep` 的话这些脏值会让同一条冲突被**永远重复追问**。
- * `rememberedChoice` 会把它们归一成 `'keep'`，所以这里判"有没有记忆"即可。
- *
- * @returns {boolean} true = 需要问用户
- */
-export function shouldAskDelete(decisions, repo, path) {
-  return rawDecision(decisions, repo, path) === null;
-}
-
-/**
- * 写入一条裁决（不可变：返回新对象，不动入参）。
- *
- * `choice` 为空（null / '' / undefined）表示**删除这条记忆** ——
- * 与旧 `setUnitDecision(key, null)` 的语义一致，用于"取消忽略/重新纳入同步"。
- *
- * `at` 由调用方注入时间戳：domain 不读时钟，保证可测。
- *
- * @param {object} decisions 旧的 decisions 映射
- * @param {string} repo
- * @param {string} path
- * @param {'delete'|'keep'|null} choice
- * @param {number} [at]
- * @returns {object} 新的 decisions 映射
- */
-export function applyDecision(decisions, repo, path, choice, at = null) {
-  const base = decisions && typeof decisions === 'object' ? decisions : {};
-  const key = decisionKey(repo, path);
-  const next = { ...base };
-  if (!choice) {
-    delete next[key];
-    return next;
-  }
-  next[key] = { choice: String(choice), at: typeof at === 'number' ? at : null };
-  return next;
-}
-
-/** 架构文档里这一层的入口叫 `rememberChoice`；它就是 `applyDecision`。 */
-export { applyDecision as rememberChoice };

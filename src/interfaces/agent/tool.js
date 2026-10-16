@@ -9,9 +9,9 @@ import path from 'node:path';
 import { summarize } from '../../shared/summarize.js';
 import { normalizeRunArgs } from '../run-args.js';
 
-export const TOOL_NAME = 'chat_sync';
+const TOOL_NAME = 'chat_sync';
 
-export const TOOL_DESCRIPTION = [
+const TOOL_DESCRIPTION = [
   '在 GitHub 私有仓库与 DSH 会话 / 工作区文件之间手动同步。',
   'action=push 为推送（本机 → 远端），action=pull 为取回（远端 → 本机）。',
   'scope=all 处理全部会话，scope=session 仅处理 sessionIds 中的会话；',
@@ -20,7 +20,7 @@ export const TOOL_DESCRIPTION = [
   '用 action=conflicts 查看，用 action=resolve 逐项选择 local / remote / both（删除类为 delete / keep）。',
 ].join('');
 
-export const TOOL_PARAMETERS = {
+const TOOL_PARAMETERS = {
   action: {
     type: 'string',
     enum: ['status', 'units', 'push', 'pull', 'conflicts', 'resolve', 'preview', 'ignore', 'align', 'force', 'repair'],

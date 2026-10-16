@@ -199,11 +199,3 @@ export function rewriteSessionId(buf, newId, zstd = null) {
   const rows = [JSON.stringify(header), ...decoded.rows.slice(1)];
   return encodeSessionText(buf, rows.join('\n') + '\n', zstd);
 }
-
-/**
- * 消息条数粗估：用事件行数近似（不含表头），用于冲突两侧的对比展示。
- * @param {object[]} rows
- */
-export function eventCount(rows) {
-  return Array.isArray(rows) ? Math.max(0, rows.length - 1) : 0;
-}

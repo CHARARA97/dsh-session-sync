@@ -1,10 +1,24 @@
 /**
- * 只读的 git 查询（多处在用，抽成一处）。
+ * git 读取原语（app 层唯一的只读 git 工具集）。
+ *
+ * 为什么存在：`push` / `pull` / `status` / 裁决 都要问同样几个只读问题
+ * ——「这个 blob 是什么」「这个路径在某个 ref 上存在吗」「远端树长什么样」
+ * 「本机这几个文件的内容 sha 是什么」。收在一处，`ok` 也只有一份判定。
+ *
+ * 由原来的 `git-read.js` 与 `git-queries.js` 合并而来（两个文件都只被 app 内部
+ * 当作工具用，拆成两个反而要来回找）。本模块不写任何东西、不碰工作树。
  */
 import path from 'node:path';
 import { normRel } from '../shared/paths.js';
-import { treeIndex } from './snapshot.js';
 import { ok } from '../ports/git-port.js';
+export { ok };
+
+/** 取一个 blob 的内容（二进制安全）；失败返回 null */
+export async function readBlob(git, sha) {
+  if (!sha) return null;
+  const r = await git(['cat-file', 'blob', sha], { binary: true, timeoutMs: 120000 });
+  return ok(r) ? r.out : null;
+}
 
 /** 远端分支上的文件树：relPath → blob sha */
 export async function remoteTree(git, branch) {
@@ -23,11 +37,6 @@ export async function remoteTree(git, branch) {
     }
   }
   return { exists: true, head: String(head.out).trim(), files };
-}
-
-/** 远端分支的 path → {sha, mode}（与 treeIndex 同形） */
-export function remoteTreeIndex(git, branch) {
-  return treeIndex(git, `refs/remotes/origin/${branch}`);
 }
 
 /**

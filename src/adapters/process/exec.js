@@ -1,9 +1,8 @@
 /**
  * 子进程执行适配器（process/exec）。
  *
- * 由旧 `lib/util.js` 的 `run()` 整体迁移而来。这里导出两个名字，指向**同一个函数**：
- *   - `exec(cmd, args, opts)` —— 正式名字，端口实现与用例都用它；
- *   - `spawnResult`           —— 别名，保留旧代码里「这是一次 spawn 的结果」的读法。
+ * 由旧 `lib/util.js` 的 `run()` 整体迁移而来。只导出 `exec(cmd, args, opts)` 一个名字
+ * —— 曾有过的 `spawnResult` 别名没有任何调用方，已删除（见 tests/unit/exports.test.mjs）。
  *
  * 契约（与旧实现逐条一致，app 层依赖这些细节，不是建议）：
  *  - **永远 resolve，不抛**；失败通过 `code`（-1 表示 spawn 失败）与 `err` 表达；
@@ -65,6 +64,3 @@ export function exec(cmd, args, {
     });
   });
 }
-
-/** `exec` 的别名 —— 同一个函数，只是名字更贴近「这是 spawn 的结果」。 */
-export const spawnResult = exec;

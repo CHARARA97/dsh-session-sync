@@ -23,11 +23,11 @@ const zstdDecompressSync = typeof zlib.zstdDecompressSync === 'function' ? zlib.
 /** 端口里的 Uint8Array → Buffer（见文件头说明）。 */
 const MAGIC = Buffer.from(ZSTD_MAGIC);
 
-export function hasZstd() {
+function hasZstd() {
   return typeof zstdCompressSync === 'function' && typeof zstdDecompressSync === 'function';
 }
 
-export function isZstd(buf) {
+function isZstd(buf) {
   return Buffer.isBuffer(buf) && buf.length >= 4 && buf.subarray(0, 4).equals(MAGIC);
 }
 
@@ -36,7 +36,7 @@ export function isZstd(buf) {
  * 帧结构见 zstandard 格式规范；Node 对截断帧可能返回部分输出，所以先校验分帧。
  * 任何结构异常都抛错，由调用方（decode）统一转成 null。
  */
-export function zstdFrameEnd(buf, offset = 0) {
+function zstdFrameEnd(buf, offset = 0) {
   if (offset + 5 > buf.length || !buf.subarray(offset, offset + 4).equals(MAGIC)) throw new Error('bad-frame');
   const descriptor = buf[offset + 4];
   if (descriptor & 0x08) throw new Error('reserved-frame-bit');
@@ -101,7 +101,7 @@ export function encode(buf) {
  * 只读文件开头，解出会话日志的第一帧（表头行），避免为了一行表头把整个日志读进内存。
  * 第一次读 64KiB，不够就按 4 倍增长，直到 maxBytes。
  */
-export function readFirstFrame(file, maxBytes = 4 * 1024 * 1024) {
+function readFirstFrame(file, maxBytes = 4 * 1024 * 1024) {
   if (typeof zstdDecompressSync !== 'function') return null;
   let fd = -1;
   try {

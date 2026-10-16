@@ -27,20 +27,3 @@ export function remapHomePrefix(recorded, home) {
   if (m) return home + (m[1] || '').replace(/\\/g, '/');
   return null;
 }
-
-/**
- * 相对 home 的 posix 相对路径；不在 home 下返回 null。
- * 不依赖 node:path，因此可用于纯 domain。
- */
-export function relTo(home, abs) {
-  const h = normRel(home).replace(/\/+$/, '');
-  const a = normRel(abs);
-  if (!a.startsWith(h + '/')) return null;
-  const rel = a.slice(h.length + 1);
-  return rel || null;
-}
-
-/** 拼接并归一化（domain 里需要 join 时的唯一入口） */
-export function joinRel(...parts) {
-  return normRel(parts.filter((p) => p !== null && p !== undefined && p !== '').join('/'));
-}

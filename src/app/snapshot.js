@@ -17,7 +17,7 @@ import { normRel } from '../shared/paths.js';
 export function ok(r) { return Boolean(r) && r.code === 0; }
 
 /** 一次 ls-tree 拿到整个 ref 的 path → {sha, mode}，避免逐文件起 git 进程 */
-export async function treeIndex(git, ref) {
+async function treeIndex(git, ref) {
   const map = new Map();
   const r = await git(['ls-tree', '-r', '-z', ref], { timeoutMs: 300000 });
   if (!ok(r)) return map;
@@ -32,7 +32,7 @@ export async function treeIndex(git, ref) {
 }
 
 /** from 与 to 之间改动的路径 → 状态字母（A/M/D/T） */
-export async function changedPaths(git, from, to) {
+async function changedPaths(git, from, to) {
   const out = new Map();
   if (!from || !to) return out;
   const r = await git(['diff', '--name-status', '--no-renames', '-z', from, to], { timeoutMs: 300000 });

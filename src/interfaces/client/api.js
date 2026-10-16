@@ -5,7 +5,7 @@
  * 约定：宿主端**错误也返回 HTTP 200**，body 是 { ok:false, error }，所以这里
  * 不做 HTTP 状态判断，只把 JSON 原样交给调用方。
  */
-export const API = '/chat-sync/api/';
+const API = '/chat-sync/api/';
 
 export async function jget(p) {
   const r = await fetch(API + p, { headers: { Accept: 'application/json' } });

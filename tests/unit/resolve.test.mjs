@@ -21,10 +21,10 @@ import { createZstdPort } from '../../src/adapters/zstd-node/index.js';
 import { createReporterPort } from '../../src/adapters/reporter/index.js';
 import { createStoresPort } from '../../src/adapters/stores-file/index.js';
 import { createHostPort } from '../../src/adapters/host-dsh/index.js';
-import { createDeliverer } from '../../src/app/deliver.js';
+import { createDeliverer } from '../../src/app/delivery/deliver.js';
 import { createRepoSetup } from '../../src/app/repo-setup.js';
-import { createResolver } from '../../src/app/resolve.js';
-import { createWorkspaceSync } from '../../src/app/workspaces.js';
+import { createResolver } from '../../src/app/conflicts/index.js';
+import { createWorkspaceSync } from '../../src/app/workspaces/index.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-resolve-'));
 

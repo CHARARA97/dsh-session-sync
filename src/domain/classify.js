@@ -29,21 +29,6 @@ export function classifyState(b, l, r) {
   return 'A4';                                        // 两边都改 —— 是否可拼接交给内容层
 }
 
-/**
- * A4 与 A5 的分界不在分类层。
- *
- * `classifyState` 看到的只有「两边都改了」（A4）；能不能自动合并要等内容层回答
- * （会话日志是否严格后缀、文本三路合并是否成功、是否二进制）。
- * 规格表 A 里 A5 =「两边都改·真冲突」，旧实现也从不把它当分类结果，
- * 只在上层判定失败时使用 —— 这个函数就是那个唯一的生产者，让 13 种状态都有出处。
- *
- * @param {boolean} mergeOk 内容层是否成功合并
- * @returns {'A4'|'A5'}
- */
-export function refineA4(mergeOk) {
-  return mergeOk ? 'A4' : 'A5';
-}
-
 /** 表 A 的状态 → 给人看的说法（界面文案，属对外契约，逐字照抄）。 */
 export const STATE_LABEL = Object.freeze({
   A1: '已同步',

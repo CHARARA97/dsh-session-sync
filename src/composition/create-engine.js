@@ -17,13 +17,13 @@ import { createHostPort } from '../adapters/host-dsh/index.js';
 import { createReporterPort } from '../adapters/reporter/index.js';
 
 import { createRepoSetup } from '../app/repo-setup.js';
-import { createDeliverer } from '../app/deliver.js';
-import { createPush } from '../app/push-main.js';
-import { createPull } from '../app/pull-main.js';
+import { createDeliverer } from '../app/delivery/deliver.js';
+import { createPush } from '../app/push.js';
+import { createPull } from '../app/pull.js';
 import { createAlign } from '../app/align.js';
 import { createRunManager } from '../app/run-manager.js';
-import { createWorkspaceSync } from '../app/workspaces.js';
-import { createResolver } from '../app/resolve.js';
+import { createWorkspaceSync } from '../app/workspaces/index.js';
+import { createResolver } from '../app/conflicts/index.js';
 import { createStatus } from '../app/status.js';
 import { createSessionRepair } from '../app/session-repair.js';
 import { resolveWorkspacePath as resolveWsPath } from '../domain/paths.js';

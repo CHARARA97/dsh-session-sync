@@ -3,10 +3,11 @@
  *
  * 单独一层的原因：push、pull、裁决、状态视图都要问同样的三个问题
  * ——"这个路径静音了吗""这个删除问过了吗""哪些路径还等裁决"。
- * 判定只有这一份。
+ *
+ * 本模块只做**读 stores + 把数据喂给 domain**，判定本身在 `domain/ignore.js`
+ * 的 `isMutedPath`（唯一实现）。这里不再保留第二份匹配逻辑。
  */
-import { normRel } from '../shared/paths.js';
-import { isSessionLogRel, sessionIdOfPath, sessionCacheIdOf } from '../shared/dsh-layout.js';
+import { isMutedPath } from '../domain/ignore.js';
 
 /** 本仓库里所有「还没裁决」的路径（未决冲突必须先保护住，不能被自动覆盖） */
 export function pendingPathSet(stores, repo) {
@@ -18,23 +19,22 @@ export function pendingPathSet(stores, repo) {
 }
 
 /**
- * 本机决定「这个路径不参与本次操作」的统一判定：
+ * 本机决定「这个路径不参与本次操作」—— **薄适配**：
+ * 读 stores，把集合交给 `domain/ignore.js` 的 `isMutedPath`，判定只有那一份。
+ *
+ * 两类原因（都由 isMutedPath 表达）：
  *  - 该路径上有尚未裁决的冲突（两边都改过的，不能自动选边）
  *  - 会话在忽略清单里（含它的投影缓存）
  */
 export function pathIsMuted(stores, rel, repo, pendingSet = null) {
-  const p = normRel(rel);
-  const pend = pendingSet || pendingPathSet(stores, repo);
-  if (pend.has(p)) return true;
-  const id = isSessionLogRel(p) ? sessionIdOfPath(p) : sessionCacheIdOf(p);
-  if (id && isSessionIgnored(stores, id)) return true;
-  return false;
+  const ignore = stores.loadIgnore();
+  return isMutedPath(rel, {
+    ignoredSessions: ignore.sessions,
+    pendingPaths: pendingSet || pendingPathSet(stores, repo),
+  });
 }
 
-export function isSessionIgnored(stores, id) {
-  return stores.loadIgnore().sessions.includes(String(id));
-}
-
+/** 整个工作区被忽略 → 不推也不拉 */
 export function isWorkspaceIgnored(stores, id) {
   return stores.loadIgnore().workspaces.includes(String(id));
 }

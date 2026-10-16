@@ -15,8 +15,8 @@ import { STATE_LABEL, STATE_RANK, NEEDS_DECISION_STATES } from '../domain/classi
 import { resolveWorkspacePath } from '../domain/paths.js';
 import { isSessionLogRel, sessionIdOfPath, sessionCacheIdOf } from '../shared/dsh-layout.js';
 import { readSnapshot } from './snapshot.js';
-import { remoteTree, localBlobShas } from './git-queries.js';
-import { pendingPathSet, pathIsMuted, decisionMap } from './sync-prefs.js';
+import { remoteTree, localBlobShas } from './git.js';
+import { pendingPathSet, pathIsMuted, decisionMap } from './prefs.js';
 
 const MAIN_REPO = 'main';
 

@@ -27,7 +27,7 @@ import { inspectSessionLog } from '../../src/domain/session-log.js';
 import { classifySessionWrite } from '../../src/domain/session-guard.js';
 import { mergeUnitContent as planMergeUnitContent } from '../../src/domain/plan.js';
 import { createThreeWayMerge } from '../../src/app/text-merge.js';
-import { readBlob } from '../../src/app/git-read.js';
+import { readBlob } from '../../src/app/git.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dcs-test-'));
 const remoteDir = path.join(root, 'remote.git');

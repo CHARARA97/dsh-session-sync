@@ -1,5 +1,5 @@
 /**
- * 工作区同步用例的单测（`src/app/workspaces.js`）。
+ * 工作区同步用例的单测（`src/app/workspaces/`）。
  *
  * 原则：**真的用临时目录 + 真的 git**（`fs.mkdtempSync`），裸仓库当远端。
  * 测试文件不受 app 层的 `node:` 限制，可以直接用 `node:fs`；但被测代码只能
@@ -21,9 +21,8 @@ import { createZstdPort } from '../../src/adapters/zstd-node/index.js';
 import { createStoresPort } from '../../src/adapters/stores-file/index.js';
 import { createHostPort } from '../../src/adapters/host-dsh/index.js';
 import { createReporterPort } from '../../src/adapters/reporter/index.js';
-import { createDeliverer } from '../../src/app/deliver.js';
-import { createWorkspaceSync } from '../../src/app/workspaces.js';
-import { matchIgnoreRules } from '../../src/domain/ignore.js';
+import { createDeliverer } from '../../src/app/delivery/deliver.js';
+import { createWorkspaceSync } from '../../src/app/workspaces/index.js';
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-workspaces-'));
 process.on('exit', () => {
@@ -210,10 +209,8 @@ await step('ignoreRules：配置规则在前、忽略文件在后（! 可覆盖�
   assert.deepEqual(rules, ['*.log', 'secret/', '*.tmp', '!keep.log'],
     `规则顺序不对：${JSON.stringify(rules)}`);
 
-  // 顺序真的产生语义：文件里的 ! 覆盖了配置里的 *.log
-  assert.equal(matchIgnoreRules('keep.log', rules), false, '!keep.log 应取消忽略');
-  assert.equal(matchIgnoreRules('other.log', rules), true, '*.log 仍应命中');
-  assert.equal(matchIgnoreRules('a.tmp', rules), true, '文件规则应生效');
+  // 匹配本身交给 git（读影子仓库的 info/exclude），domain 不再实现匹配器；
+  // 这里能验的是规则文本与顺序，见上面的 deepEqual 与下面的 read/write 往返。
 
   // read/write 往返
   assert.equal(env.sync.readIgnoreFile(project), '*.tmp\n!keep.log\n');

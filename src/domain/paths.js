@@ -18,8 +18,9 @@ export { remapHomePrefix, sessionSlugFromCwd };
 /**
  * 不依赖 `node:path` 的 basename：`\` 与 `/` 都当分隔符。
  * 与 `path.basename` 对齐：忽略结尾分隔符，根路径返回空串。
+ * 只在本模块内部用（workspaceBase 拼目录名），不是公开 API。
  */
-export function basename(p) {
+function basename(p) {
   const s = String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
   const i = s.lastIndexOf('/');
   return i >= 0 ? s.slice(i + 1) : s;

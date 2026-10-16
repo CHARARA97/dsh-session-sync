@@ -294,21 +294,37 @@ notes/secret.md  单个文件不同步
 
 ```sh
 npm test                        # 一次跑完四层（会先重建 client.js）
-node tests/unit/*.test.mjs      # 纯判定：分类 / 计划 / 会话日志 / 忽略 / 裁决记忆
+node tests/unit/*.test.mjs      # 纯判定 + 端口契约 + 结构守卫
 node tests/contract/*.test.mjs  # HTTP 载荷形状与入口契约
 node tests/integration/engine.test.mjs     # 双机 push/pull / 工作区 / 忽略 / 裁决（27 项）
 node tests/integration/delivery.test.mjs   # 交付模型的核心性质（16 项）
 node tests/client/render.test.mjs          # 界面渲染（21 项）
+npm run build                   # 只重建 client.js
 ```
+
+**结构是写进测试的，不是写在文档里靠自觉**。下面四个测试文件是可执行的工程约定，
+失败时请去改代码，不要改它们：
+
+| 测试 | 它守住什么 |
+| --- | --- |
+| `tests/unit/dependency-rules.test.mjs` | 分层单向：domain/ports 纯净、app 不直接 IO、只有 composition 能 import 适配器 |
+| `tests/unit/structure.test.mjs` | 单文件不超过 400 行、命名规范、分层目录齐全、domain 不读时钟/随机数 |
+| `tests/unit/exports.test.mjs` | 每个 export 都得有别的文件在用 —— 不允许留"先写个 API 备着" |
+| `tests/unit/ports.test.mjs` | 六个端口的方法清单与实际实现逐个对齐 |
+
+「新代码该放哪里」见 [docs/architecture.md](docs/architecture.md) 第 10 节的决策表。
 
 - **engine / delivery**：在临时目录里造两台「机器」和一个裸仓库当远端。
   delivery 那套专门验证：本端落后时仍可推送、推送后 main 同时具备双方内容而本机工作树未变、
   本端永不分叉、被忽略的会话不参与同步且不阻塞其他条目交付。
   它们只用自己创建的临时目录，不读写真实 `~/.dsh`，也不改 `~/.gitconfig`
   （`file://` 传输所需的 `protocol.file.allow` 通过一次性的 `GIT_CONFIG_GLOBAL` 提供）。
-- **client-render**：这个环境没有浏览器控制，也没有可用的 react/react-dom（React 由宿主在浏览器里
+- **client/render**：这个环境没有浏览器控制，也没有可用的 react/react-dom（React 由宿主在浏览器里
   提供），所以用一个最小 React 模拟器把 `client.js` 真的渲染一遍。它**不能验证外观**，
-  但能挡住「渲染期抛异常导致槽位空白」这类问题。
+  但能挡住「渲染期抛异常导致槽位空白」这类问题。纯逻辑（reducer / 选择器）另有
+  `tests/client/panel-state.test.mjs`，不需要 React 就能跑。
+- **客户端是产物**：`client.js` 由 `scripts/build-client.mjs` 从 `src/interfaces/client/**` 生成。
+  装了 esbuild 就用 esbuild，没有就用内置的零依赖打包器（离线也能构建）。改了客户端源码要重新构建。
 
 分层与依赖规则见 [docs/architecture.md](docs/architecture.md)。
 

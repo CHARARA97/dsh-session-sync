@@ -35,7 +35,7 @@ export function isDeleteReason(r) {
 }
 
 /** 内容类冲突的三选一 */
-export const CONTENT_OPTIONS = [
+const CONTENT_OPTIONS = [
   { value: 'local', label: '保留本机' },
   { value: 'remote', label: '采用远端' },
   { value: 'both', label: '两边都留' },
@@ -46,7 +46,7 @@ export const CONTENT_OPTIONS = [
  * 免得「删除 / 保留」在不同场景里被理解成不同的事。
  * （定义在 optionsFor 之前 —— 见文件头。）
  */
-export const DELETE_OPTIONS = {
+const DELETE_OPTIONS = {
   'delete-local': [{ value: 'delete', label: '同步删除到远端' }, { value: 'keep', label: '仅本机删除' }],
   'delete-modify': [{ value: 'delete', label: '保留删除' }, { value: 'keep', label: '采用远端版本' }],
   'modify-delete': [{ value: 'delete', label: '接受删除' }, { value: 'keep', label: '保留本机版本' }],

@@ -16,7 +16,7 @@ import { clip, ts } from '../shared/format.js';
 import { ok } from '../ports/git-port.js';
 import { logTransfer } from './log-transfer.js';
 import { resolveMainPaths, describeScope, workspaceTargets } from './scope.js';
-import { decisionMap, pathIsMuted } from './sync-prefs.js';
+import { decisionMap, pathIsMuted } from './prefs.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, host:object, home:string,

@@ -14,6 +14,7 @@
  * 逐条对齐（旧代码同样保留，且只可能在兜底路径上出现）。
  */
 import { DELETE_REASONS } from './unit.js';
+import { decisionState } from './decisions.js';
 
 /** 动作枚举。push / pull 是同一批动作的两种投影。 */
 export const ACTION = {
@@ -38,16 +39,12 @@ export const ACTION = {
 };
 
 /** 删除类状态 → 冲突原因（文案见 unit.js 的 holdReasonText） */
-export const DELETE_STATE_REASON = {
+const DELETE_STATE_REASON = {
   A9: 'delete-local',
   A11: 'remote-deleted',
   A12: 'delete-modify',
   A13: 'modify-delete',
 };
-
-export function isDeleteState(state) {
-  return Object.hasOwn(DELETE_STATE_REASON, state);
-}
 
 /**
  * 推送方向（本机 → main）：这个单元要怎么进交付树？
@@ -78,18 +75,20 @@ export function deliveryAction(unit, ctx = {}) {
 
     case 'A9': // 本端删除、远端未改 —— 删除绝不自动传播
     case 'A12': { // 本端删除 + 远端修改
-      if (decision?.choice === 'delete') return { action: ACTION.DELETE };
-      // 任何**其他**决定都当成"保持现状"。只认 keep 的话，一个不该出现的值
-      // （旧版本写入的 local/remote/both）会让这条冲突被永远重复问。
-      if (decision) return { action: ACTION.KEEP_REMOTE };
+      // 「已记住的裁决意味着什么」的唯一实现见 domain/decisions.js 的 decisionState：
+      // 任何非空记录都算"用户已回答"，不在这里重写一遍那条规则。
+      const remembered = decisionState(decision);
+      if (remembered === 'delete') return { action: ACTION.DELETE };
+      if (remembered === 'keep') return { action: ACTION.KEEP_REMOTE };
       return { action: ACTION.PROTECT_HOLD, reason: DELETE_STATE_REASON[unit.state] };
     }
 
     case 'A13': { // 远端删除 + 本端修改
-      if (decision?.choice === 'delete' || decision?.choice === 'remote') {
+      const remembered = decisionState(decision);
+      if (remembered === 'delete' || decision?.choice === 'remote') {
         return { action: ACTION.KEEP_REMOTE }; // 接受删除
       }
-      if (decision) return { action: ACTION.OURS };
+      if (remembered === 'keep') return { action: ACTION.OURS };
       return { action: ACTION.PROTECT_HOLD, reason: DELETE_STATE_REASON.A13 };
     }
 
@@ -115,8 +114,9 @@ export function retrievalAction(unit, ctx = {}) {
     case 'A11': // 远端删除、本端未改
     case 'A12': // 本端删除 + 远端修改
     case 'A13': { // 远端删除 + 本端修改
-      if (decision?.choice === 'delete') return { action: ACTION.UNPROTECT }; // 本机也删除
-      if (decision) return { action: ACTION.PROTECT };                       // 本机保留
+      const remembered = decisionState(decision);
+      if (remembered === 'delete') return { action: ACTION.UNPROTECT }; // 本机也删除
+      if (remembered === 'keep') return { action: ACTION.PROTECT };     // 本机保留
       return { action: ACTION.PROTECT_HOLD, reason: DELETE_STATE_REASON[unit.state] };
     }
 

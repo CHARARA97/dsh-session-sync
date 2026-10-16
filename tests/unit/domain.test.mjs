@@ -8,19 +8,19 @@ import assert from 'node:assert/strict';
 import { step, finish } from '../helpers/harness.mjs';
 
 import {
-  classifyState, refineA4, STATE_LABEL, NEEDS_DECISION_STATES, STATE_RANK,
+  classifyState, STATE_LABEL, NEEDS_DECISION_STATES, STATE_RANK,
 } from '../../src/domain/classify.js';
 import {
   unitKindOf, looksBinary, holdReasonText, HOLD_REASONS, DELETE_REASONS,
   isSessionLogPath, isRegenerableCache, sessionIdOfPath, sessionCacheIdOf, shortId,
 } from '../../src/domain/unit.js';
 import {
-  parseIgnoreRules, matchIgnoreRule, matchIgnoreRules, matchIgnore, mergeIgnoreRules, isMutedPath,
+  mergeIgnoreRules, isMutedPath,
 } from '../../src/domain/ignore.js';
 import {
-  decisionKey, isDeleteReason, rememberedChoice, shouldAskDelete, applyDecision,
+  decisionKey, isDeleteReason, decisionState,
 } from '../../src/domain/decisions.js';
-import { resolveWorkspacePath, basename, remapHomePrefix, sessionSlugFromCwd } from '../../src/domain/paths.js';
+import { resolveWorkspacePath, remapHomePrefix, sessionSlugFromCwd } from '../../src/domain/paths.js';
 
 /** 造一个版本的形状：V('abc') / null */
 const V = (sha) => (sha === null || sha === undefined ? null : { sha, mode: '100644' });
@@ -49,11 +49,9 @@ await step('classifyState：分类器可达的 11 种状态各至少一条用例
   assert.equal(new Set(cases.map((c) => c[3])).size, 11, '应覆盖 11 个分类器可达状态');
 });
 
-await step('规格 13 态里 A5 / A10 不由分类器产出（各自的出处与遮蔽关系）', () => {
+await step('规格 13 态里 A5 / A10 不由分类器产出（遮蔽关系）', () => {
   // A5 =「两边都改·真冲突」：分类层只看到 A4，能不能拼上要问内容层
   assert.equal(classifyState(V('b'), V('l'), V('r')), 'A4');
-  assert.equal(refineA4(true), 'A4');    // 内容层合并成功
-  assert.equal(refineA4(false), 'A5');   // 会话分叉 / 文本重叠 / 二进制 → 真冲突
 
   // A10 =「双方均已删除」：l 与 r 都不存在时，`same(l, r)` 先命中 A1，
   // 所以 A10 分支在旧实现里就是**够不着的死代码**（顺序是规格，不能为它调整）。
@@ -160,62 +158,16 @@ await step('DELETE_REASONS 是 HOLD_REASONS 的子集且恰好 4 条', () => {
 
 /* ================= 5. 忽略规则 ================= */
 
-await step('parseIgnoreRules：丢注释与空行、去空白、保留 ! 与结尾斜杠', () => {
-  const text = [
-    '# 这是注释',
-    '',
-    '   ',
-    'dist/',
-    '  *.log  ',
-    '!keep.log',
-    '  # 缩进的注释也算注释  ',
-    'notes/secret.md',
-  ].join('\n');
-  assert.deepEqual(parseIgnoreRules(text), ['dist/', '*.log', '!keep.log', 'notes/secret.md']);
-  assert.deepEqual(parseIgnoreRules(''), []);
-  assert.deepEqual(parseIgnoreRules(null), []);
-});
-
-await step('matchIgnoreRule：锚定 / 非锚定 / 目录 / 通配', () => {
-  // 非锚定：任意层级
-  assert.equal(matchIgnoreRule('a/b/c.log', '*.log'), true);
-  assert.equal(matchIgnoreRule('c.log', '*.log'), true);
-  assert.equal(matchIgnoreRule('c.txt', '*.log'), false);
-  // 目录（尾斜杠）：目录本身与后代
-  assert.equal(matchIgnoreRule('dist/x/y.js', 'dist/'), true);
-  assert.equal(matchIgnoreRule('a/dist/y.js', 'dist/'), true);
-  assert.equal(matchIgnoreRule('redist/x.js', 'dist/'), false);
-  // 含 `/` 锚定根
-  assert.equal(matchIgnoreRule('foo/bar.txt', 'foo/bar.txt'), true);
-  assert.equal(matchIgnoreRule('a/foo/bar.txt', 'foo/bar.txt'), false);
-  assert.equal(matchIgnoreRule('a/foo/bar.txt', '**/foo/bar.txt'), true);
-  // 前导 `/` 锚定根
-  assert.equal(matchIgnoreRule('build/out.js', '/build'), true);
-  assert.equal(matchIgnoreRule('a/build/out.js', '/build'), false);
-  // `!` 被剥掉（取反语义由 matchIgnoreRules 处理）
-  assert.equal(matchIgnoreRule('dist/keep.md', '!dist/keep.md'), true);
-  assert.equal(matchIgnoreRule('anything', '# 注释'), false);
-});
-
-await step('matchIgnoreRules：最后命中的规则生效（! 取消忽略）', () => {
-  const rules = ['dist/', '!dist/keep.md'];
-  assert.equal(matchIgnoreRules('dist/keep.md', rules), false, '! 例外应把它放回来');
-  assert.equal(matchIgnoreRules('dist/other.md', rules), true);
-  // `!` 排在被覆盖规则之前 → 无效，仍然后来者说了算
-  assert.equal(matchIgnoreRules('dist/keep.md', ['!dist/keep.md', 'dist/']), true);
-  // 别名与单条规则字符串都可用
-  assert.equal(matchIgnore('dist/x', 'dist/'), true);
-  assert.equal(matchIgnore('notes/a.md', []), false);
-});
-
 await step('mergeIgnoreRules：配置规则在前、忽略文件规则在后', () => {
   assert.deepEqual(
     mergeIgnoreRules({ configRules: ['*.log', 'build/'], fileRules: ['!keep.log'] }),
     ['*.log', 'build/', '!keep.log'],
   );
-  // 文件规则在后 → 可以用 ! 覆盖配置
-  const merged = mergeIgnoreRules({ configRules: ['secrets/'], fileRules: ['!secrets/README.md'] });
-  assert.equal(matchIgnoreRules('secrets/README.md', merged), false);
+  // 文件规则在后 → 顺序上可以覆盖配置（真正生效由 git 读 info/exclude 决定）
+  assert.deepEqual(
+    mergeIgnoreRules({ configRules: ['secrets/'], fileRules: ['!secrets/README.md'] }),
+    ['secrets/', '!secrets/README.md'],
+  );
   // 忽略文件里的注释/空行同样被丢弃
   assert.deepEqual(mergeIgnoreRules({ configRules: [], fileRules: '# c\n\nnode_modules/' }), ['node_modules/']);
 });
@@ -246,66 +198,25 @@ await step('decisionKey：repo:path 的拼法（兼容已有记忆）', () => {
   assert.equal(decisionKey('ws:abc', 'src/index.js'), 'ws:abc:src/index.js');
 });
 
-await step('isDeleteReason / rememberedChoice', () => {
+await step('isDeleteReason / decisionState', () => {
   assert.equal(isDeleteReason('remote-deleted'), true);
   assert.equal(isDeleteReason('text-overlap'), false);
 
-  const decisions = {
-    'main:a/b.txt': { choice: 'delete', at: 1 },
-    'main:c/d.txt': { choice: 'keep', at: 2 },
-    'main:e/f.txt': { choice: 'local', at: 3 },   // 旧版本/别处写入的脏值
-    'main:g/h.txt': { choice: '', at: 4 },        // 空 choice 视为没有记忆
-  };
-  assert.equal(rememberedChoice(decisions, 'main', 'a/b.txt'), 'delete');
-  assert.equal(rememberedChoice(decisions, 'main', 'c/d.txt'), 'keep');
-  assert.equal(rememberedChoice(decisions, 'main', 'e/f.txt'), 'keep', '非 delete 一律按保持现状');
-  assert.equal(rememberedChoice(decisions, 'main', 'g/h.txt'), null);
-  assert.equal(rememberedChoice(decisions, 'main', 'none.txt'), null);
-  assert.equal(rememberedChoice(null, 'main', 'a/b.txt'), null);
-  // Map 形式（plan.js 的 snapshot.decisions 是 Map）同样可用
-  const asMap = new Map(Object.entries(decisions));
-  assert.equal(rememberedChoice(asMap, 'main', 'a/b.txt'), 'delete');
-});
+  // 「一条已记住的裁决意味着什么」——这条规则只有这一份实现
+  assert.equal(decisionState(null), 'ask');
+  assert.equal(decisionState(undefined), 'ask');
+  assert.equal(decisionState({ choice: 'delete' }), 'delete');
+  assert.equal(decisionState({ choice: 'keep' }), 'keep');
 
-await step('shouldAskDelete：任何非 delete 的既有决定都算"已回答"，不再追问', () => {
-  assert.equal(shouldAskDelete({}, 'main', 'a/b.txt'), true, '没有记忆 → 要问');
-  assert.equal(shouldAskDelete({ 'main:a/b.txt': { choice: 'delete' } }, 'main', 'a/b.txt'), false);
-  assert.equal(shouldAskDelete({ 'main:a/b.txt': { choice: 'keep' } }, 'main', 'a/b.txt'), false);
-  // 关键细节：脏值也算已回答 —— 否则同一条删除会被永远重复追问
-  assert.equal(shouldAskDelete({ 'main:a/b.txt': { choice: 'local' } }, 'main', 'a/b.txt'), false);
-  assert.equal(shouldAskDelete({ 'main:a/b.txt': { choice: 'both' } }, 'main', 'a/b.txt'), false);
-  // 另一个仓库的同一路径不串味
-  assert.equal(shouldAskDelete({ 'ws:x:a/b.txt': { choice: 'keep' } }, 'main', 'a/b.txt'), true);
-});
-
-await step('applyDecision：不可变更新，空 choice 表示删除记忆', () => {
-  const before = { 'main:a/b.txt': { choice: 'keep', at: 1 } };
-  const snapshot = JSON.parse(JSON.stringify(before));
-
-  const after = applyDecision(before, 'main', 'c/d.txt', 'delete', 1791000000000);
-  assert.notEqual(after, before, '必须返回新对象');
-  assert.deepEqual(before, snapshot, '不得原地修改入参');
-  assert.deepEqual(after['main:c/d.txt'], { choice: 'delete', at: 1791000000000 });
-  assert.deepEqual(after['main:a/b.txt'], { choice: 'keep', at: 1 }, '其它键原样保留');
-
-  // choice 为空 → 删掉该键（用于"重新纳入同步"）
-  const cleared = applyDecision(after, 'main', 'c/d.txt', null, 2);
-  assert.equal('main:c/d.txt' in cleared, false);
-  assert.equal('main:c/d.txt' in after, true, '原对象不受影响');
-
-  // at 不传时落 null（domain 不读时钟）
-  assert.deepEqual(applyDecision({}, 'main', 'x', 'keep')['main:x'], { choice: 'keep', at: null });
+  // 关键细节：旧版本/别处写入的脏值（local / remote / both）也算"已回答"，
+  // 否则同一条删除冲突会被永远重复追问。
+  assert.equal(decisionState({ choice: 'local' }), 'keep');
+  assert.equal(decisionState({ choice: 'remote' }), 'keep');
+  assert.equal(decisionState({ choice: 'both' }), 'keep');
+  assert.equal(decisionState({}), 'keep', '有记录但没有 choice 也算已回答');
 });
 
 /* ================= 7. 路径解析 ================= */
-
-await step('basename：两种分隔符都不依赖 node:path', () => {
-  assert.equal(basename('/home/alice/work'), 'work');
-  assert.equal(basename('/home/alice/work/'), 'work');
-  assert.equal(basename('C:\\Users\\alice\\work'), 'work');
-  assert.equal(basename('single'), 'single');
-  assert.equal(basename(''), '');
-});
 
 await step('resolveWorkspacePath：五种 source 各一条', () => {
   const yes = () => true;
