@@ -259,3 +259,48 @@ SyncPlan = {
 | 契约 | `tests/contract/` | 无 | HTTP 载荷形状、入口导出 |
 | 集成 | `tests/integration/` | 真实临时 git + 裸仓库 | 双机 push/pull、工作区、忽略、裁决、防护回归 |
 | 渲染 | `tests/client/` | 假 React + 假 fetch | 槽位注册、交互发出的请求、文案与 class |
+
+## 9. 从旧树切过来（操作步骤）
+
+重构在**旁边的新目录**里完成，旧目录 `dsh-chat-sync` 一个字节都没动，随时可以回退。
+切换的实质只有一件事：让 profile 的 `link:` 指向新目录。
+
+```sh
+NEW=/home/CHARARA97/Documents/deepseek-harness/default-workspace/dsh-session-sync
+OLD=/home/CHARARA97/Documents/deepseek-harness/default-workspace/dsh-chat-sync
+```
+
+**顺序不能乱**（否则会报 `bundle-in-use`），在 DSH 里用插件管理器：
+
+1. `plugin_manager set_bundle` → target `@charara97/dsh-session-sync`、`enabled=false`
+2. `plugin_manager remove_bundle` → `@charara97/dsh-session-sync`
+3. 确认 profile 里**没有第二条**同包名或旧名 `@local/dsh-chat-sync` 的依赖
+4. `plugin_manager install_bundle` → target 传**新目录的绝对路径**（`$NEW`）
+5. **重启 DSH**（宿主模块有 ESM 缓存，刷页面不够）
+
+**换机器/首次安装**也一样：clone 新仓库 → `install_bundle` 传绝对路径 → 重启。
+
+### 切换后怎么确认跑的是新树
+
+```sh
+readlink -f ~/.dsh/profiles/web/node_modules/@charara97/dsh-session-sync
+# 期望：/…/default-workspace/dsh-session-sync
+
+curl -s http://127.0.0.1:3080/chat-sync/api/ping | grep -o '"build":"[^"]*"'
+# build 现在是「src/ 下所有源文件里最新的 mtime」，改完源码重启就会变
+
+curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/session/repair?path=x'
+# 期望 200（老一代是 404）
+```
+
+### 回退
+
+把 `link:` 指回 `$OLD` 并重启即可 —— 两边的**磁盘布局、分支命名、HTTP 契约完全一致**，
+可以共用同一个数据仓库，来回切换不会损坏数据。
+
+### 还没有在真机验证的部分
+
+1. **esbuild 分支**：本机没有网络，装不上 esbuild，所以 `scripts/build-client.mjs` 走的是
+   内置的零依赖打包器（产物已验证可加载）。装了 esbuild 之后请跑一次 `npm test` 复核。
+2. **界面外观**：客户端测试用的是自写的最小 React 替身，能挡住"渲染抛错导致槽位空白"，
+   但**不能验证外观**。切过去之后请在真界面里看一眼。
