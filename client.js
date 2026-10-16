@@ -1,0 +1,1799 @@
+window.__ModuleLoader__.load({
+  id: "@charara97/dsh-session-sync",
+  // 由 scripts/build-client.mjs 生成，请勿手改；改 src/interfaces/client/** 后重新构建。
+  factory: (require) => {
+    // —— 模块表（拓扑序：依赖在前，产物确定性） ——
+    const __modules = {
+      "./react.js": (exports, module, __req) => {
+const React = require("react");
+/**
+ * 与宿主 react 的唯一接触面。
+ *
+ * 这是整个客户端**唯一** import 裸模块的地方：`import React from 'react'` 会被
+ * 打包器编译成 `require('react')`，而 `require` 是宿主在
+ * `window.__ModuleLoader__.load({ factory })` 里注入给我们的 ——
+ * React 由宿主在浏览器里提供，我们既不打包也不加载它。
+ *
+ * 其它模块一律从这里取 h / hooks，绝不自己 import react，
+ * 这样「宿主提供 React」这条契约只有一个落点。
+ */
+
+/** createElement 的短别名（原 bundle 里叫 e） */
+function h(type, props, ...children) {
+  return React.createElement(type, props, ...children);
+}
+
+function useState(...args) { return React.useState(...args); }
+function useRef(...args) { return React.useRef(...args); }
+function useMemo(...args) { return React.useMemo(...args); }
+function useCallback(...args) { return React.useCallback(...args); }
+function useEffect(...args) { return React.useEffect(...args); }
+
+exports.h = h;
+exports.useState = useState;
+exports.useRef = useRef;
+exports.useMemo = useMemo;
+exports.useCallback = useCallback;
+exports.useEffect = useEffect;
+      },
+      "./api.js": (exports, module, __req) => {
+/**
+ * 后端 HTTP 接口的唯一落点：API 前缀 + 两个极薄的 JSON 封装。
+ *
+ * 界面与宿主端的契约全部走这里（见 tests/client/render.test.mjs 的假 fetch 路由表）。
+ * 约定：宿主端**错误也返回 HTTP 200**，body 是 { ok:false, error }，所以这里
+ * 不做 HTTP 状态判断，只把 JSON 原样交给调用方。
+ */
+const API = '/chat-sync/api/';
+
+async function jget(p) {
+  const r = await fetch(API + p, { headers: { Accept: 'application/json' } });
+  return r.json();
+}
+
+async function jpost(p, body) {
+  const r = await fetch(API + p, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  return r.json();
+}
+
+exports.API = API;
+exports.jget = jget;
+exports.jpost = jpost;
+      },
+      "./store.js": (exports, module, __req) => {
+const { useState, useEffect } = __req("./react.js");
+/**
+ * 跨槽位共享状态。
+ *
+ * 侧栏按钮（sidebar.footer.action）和浮层（shell.overlay）/设置页（settings.section）
+ * 是三个独立注册的槽位，彼此拿不到对方的 props，所以「浮层开没开」「侧栏按钮要不要显示」
+ * 只能放在模块级的小 store 里 —— 这也是全客户端唯一的共享状态。
+ */
+
+function makeStore(initial) {
+  const s = {
+    value: initial,
+    listeners: new Set(),
+    set(v) { s.value = v; for (const fn of s.listeners) { try { fn(v); } catch { /* ignore */ } } },
+    subscribe(fn) { s.listeners.add(fn); return () => s.listeners.delete(fn); },
+  };
+  return s;
+}
+
+/** 浮层是否打开 */
+const overlay = makeStore(false);
+
+/** 侧栏左下角是否显示同步按钮（由 chat-sync.json 的 showSidebarButton 同步过来） */
+const sidebarPref = makeStore(true);
+
+function useStore(store) {
+  const [v, setV] = useState(store.value);
+  useEffect(() => store.subscribe(setV), [store]);
+  return v;
+}
+
+exports.makeStore = makeStore;
+exports.overlay = overlay;
+exports.sidebarPref = sidebarPref;
+exports.useStore = useStore;
+      },
+      "./components/SyncIcon.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+/**
+ * 侧栏按钮 / 浮层标题用的同步图标。
+ */
+
+function SyncIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16', width: 15, height: 15, fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      },
+      h('path', { d: 'M4.5 2.5v11M2 5l2.5-2.5L7 5' }),
+      h('path', { d: 'M11.5 13.5v-11M9 11l2.5 2.5L14 11' }));
+    }
+
+exports.SyncIcon = SyncIcon;
+      },
+      "./components/SidebarButton.js": (exports, module, __req) => {
+const { h, useState, useEffect } = __req("./react.js");
+const { jget } = __req("./api.js");
+const { overlay, sidebarPref, useStore } = __req("./store.js");
+const { SyncIcon } = __req("./components/SyncIcon.js");
+/**
+ * 侧栏左下角的「会话同步」按钮：空闲时按 6s、运行中按 1.5s 轮询 ping，
+ * 只为了显示「同步中…」与转圈；点击开关 shell.overlay 里的浮层。
+ *
+ * 这个槽位是「与设置并排的一行」，所以只能是一个内联胶囊（见 styles.js 的 .dcs-side）。
+ */
+
+function SidebarButton(props) {
+  const { t } = props;
+  const open = useStore(overlay);
+  const visible = useStore(sidebarPref);
+  const [running, setRunning] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const s = await jget('ping');
+        if (!alive) return;
+        setRunning(Boolean(s && s.running));
+        if (s && typeof s.showSidebarButton === 'boolean') sidebarPref.set(s.showSidebarButton);
+      } catch { /* ignore */ }
+    };
+    tick();
+    const id = setInterval(tick, running ? 1500 : 6000);
+    return () => { alive = false; clearInterval(id); };
+  }, [running]);
+  if (!visible) return null;
+  const wide = props.wide !== false;
+  return h('button', {
+    className: wide ? 'dcs-side' : 'dcs-side compact',
+    type: 'button',
+    title: t('openPanel'),
+    'aria-expanded': open ? 'true' : 'false',
+    onClick: () => overlay.set(!open),
+  },
+  h('span', { className: 'dcs-side-icon' }, running ? h('span', { className: 'dcs-spin' }) : h(SyncIcon, null)),
+  wide ? h('span', null, running ? t('running') : t('title')) : null);
+}
+
+exports.SidebarButton = SidebarButton;
+      },
+      "./styles.js": (exports, module, __req) => {
+/**
+ * 面板样式。
+ *
+ * 刻意对齐宿主自己的控件实现（dsh-client-ui-primitives 的 Button / SegmentedControl /
+ * Checkbox / Input / settings-form fields）：同一套 radius / elevation / focus-ring 令牌
+ * 与尺寸，明暗主题都跟着宿主走。
+ *
+ * 两处反复踩过的坑，改动前先看 tests/client/render.test.mjs 里的源码断言：
+ *  - .dcs-grid 必须用 minmax(0,1fr)：裸 1fr 的最小尺寸是 auto，长内容会撑破轨道；
+ *  - --dsw-alias-brand-primary 是填充色，它上面的文字必须用
+ *    --dsw-alias-label-primary-foreground。
+ */
+const CSS = `
+.dcs-root{display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.6;
+  color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.dcs-root *{box-sizing:border-box}
+
+.dcs-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dcs-h{font-size:15px;font-weight:600;line-height:1.4}
+
+.dcs-card{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);
+  border-radius:var(--dsw-radius-md);padding:12px 14px}
+
+.dcs-sec{display:flex;flex-direction:column;gap:6px}
+.dcs-lab{font-size:13px;font-weight:500;line-height:1.5;color:var(--dsw-alias-label-primary)}
+.dcs-note{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+.dcs-warn{font-size:12px;line-height:1.6;color:var(--dsw-alias-state-warn-label,var(--dsw-alias-state-warn-primary))}
+.dcs-err{font-size:12px;line-height:1.6;color:var(--dsw-alias-state-error-primary)}
+.dcs-ok{font-size:12px;line-height:1.6;color:var(--dsw-alias-state-success-primary)}
+
+/* Button：尺寸与变体照抄 primitives/Button.module.css，只换了类名前缀 */
+.dcs-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:28px;padding:0 10px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}
+.dcs-btn:disabled{cursor:not-allowed;opacity:.4}
+.dcs-btn:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dcs-btn-ghost:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.dcs-btn-ghost:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}
+.dcs-btn-outline{border:0.5px solid var(--dsw-alias-border-l3)}
+.dcs-btn-outline:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.dcs-btn-primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
+.dcs-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}
+/* 宿主 Button 的 md 尺寸，用于页面里的主操作 */
+.dcs-btn-md{height:36px;padding:0 14px;font-size:14px;line-height:22px;border-radius:var(--dsw-radius-md)}
+.dcs-btn-danger{color:var(--dsw-alias-state-error-primary)}
+.dcs-btn-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}
+
+.dcs-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dcs-spread{flex:1;min-width:0}
+
+/* SegmentedControl：轨道 + 指示块，照抄 primitives/SegmentedControl.module.css */
+.dcs-seg{position:relative;display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:4px;
+  border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover);width:fit-content;max-width:100%}
+.dcs-seg-ind{position:absolute;top:4px;left:4px;height:calc(100% - 8px);
+  width:calc((100% - 8px - 2px * (var(--dcs-n) - 1)) / var(--dcs-n));
+  border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);
+  box-shadow:var(--dsw-elevation-soft);pointer-events:none;
+  transform:translateX(calc(var(--dcs-i) * (100% + 2px)));transition:transform 160ms ease}
+.dcs-seg>button{position:relative;z-index:1;height:28px;padding:0 16px;border:0;border-radius:var(--dsw-radius-sm);
+  background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;
+  font-weight:500;white-space:nowrap;cursor:pointer;transition:color 120ms ease}
+.dcs-seg>button:hover:not(:disabled),.dcs-seg>button[data-on="1"]{color:var(--dsw-alias-label-primary)}
+.dcs-seg>button:disabled{cursor:default;opacity:.4}
+.dcs-seg>button:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+@media (prefers-reduced-motion: reduce){.dcs-seg-ind,.dcs-seg>button{transition:none}}
+
+/* Checkbox：照抄 primitives/Checkbox.module.css */
+.dcs-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:20px;
+  color:var(--dsw-alias-label-primary);cursor:pointer}
+.dcs-check input{flex:0 0 auto;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:inherit}
+.dcs-check input:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dcs-check:has(input:disabled){cursor:default;opacity:.5}
+
+/* Input：照抄 settings-form/fields.module.css 的 .input */
+.dcs-in{width:100%;height:34px;padding:0 12px;border:0.5px solid var(--dsw-alias-border-l4);
+  border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);font:inherit;font-size:13px;
+  line-height:1.5;color:var(--dsw-alias-label-primary)}
+.dcs-in::placeholder{color:var(--dsw-alias-label-dimmed)}
+.dcs-in:focus-visible{outline:none;border-color:var(--dsw-alias-state-business-primary)}
+
+.dcs-list{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-layer-3);max-height:220px;overflow:auto}
+.dcs-item{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;cursor:pointer;
+  border-top:0.5px solid var(--dsw-alias-border-l1)}
+.dcs-item:first-child{border-top:0}
+.dcs-item[data-static="1"]{cursor:default}
+.dcs-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dcs-item[data-on="1"]{background:var(--dsw-alias-interactive-bg-active)}
+.dcs-item input[type=radio],.dcs-item input[type=checkbox]{margin-top:2px;flex:0 0 auto;width:16px;height:16px;accent-color:var(--dsw-alias-brand-primary)}
+.dcs-txt{flex:1;min-width:0}
+.dcs-t1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}
+.dcs-t2{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
+
+/* Pill：照抄 primitives/Pill.module.css */
+.dcs-pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;
+  line-height:18px;white-space:nowrap;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}
+.dcs-pill.is-same{color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-state-success-tertiary)}
+.dcs-pill.is-differs{color:var(--dsw-alias-state-warn-label,var(--dsw-alias-state-warn-primary));background:var(--dsw-alias-state-warn-tertiary)}
+.dcs-pill.is-remote-only{color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-state-business-tertiary)}
+.dcs-pill.is-local-only{color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2)}
+
+.dcs-kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:12.5px}
+.dcs-kv dt{color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.dcs-kv dd{margin:0;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}
+
+.dcs-log{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.65;
+  background:var(--dsw-alias-markdown-code-block);border-radius:var(--dsw-radius-md);padding:10px 12px;
+  max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--dsw-alias-label-primary)}
+.dcs-log .l-warn{color:var(--dsw-alias-state-warn-label,var(--dsw-alias-state-warn-primary))}
+.dcs-log .l-error{color:var(--dsw-alias-state-error-primary)}
+.dcs-log .l-done{color:var(--dsw-alias-state-success-primary)}
+.dcs-log .l-step{color:var(--dsw-alias-state-business-primary);font-weight:600}
+.dcs-log .t{color:var(--dsw-alias-label-tertiary);margin-right:6px}
+
+.dcs-cf{border-top:0.5px solid var(--dsw-alias-border-l2);padding-top:10px;margin-top:10px}
+.dcs-cf:first-of-type{border-top:0;padding-top:0;margin-top:0}
+.dcs-cf-h{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dcs-pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.6;
+  white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:150px;overflow-y:auto;
+  overflow-x:hidden;background:var(--dsw-alias-markdown-code-block);
+  border-radius:var(--dsw-radius-sm);padding:8px;margin:4px 0 0;color:var(--dsw-alias-label-secondary)}
+/* 必须写 minmax(0,1fr)：裸 1fr 的最小尺寸是 auto，内容一长（长路径、连排英文、
+   无空格的 JSON）轨道就会被撑破容器，而且两列宽度还会不一致。
+   再让子项 min-width:0，否则它同样拒绝收缩。 */
+.dcs-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.dcs-grid>*{min-width:0}
+@media (max-width:600px){.dcs-grid{grid-template-columns:minmax(0,1fr)}}
+
+.dcs-spin{display:inline-block;width:12px;height:12px;border:2px solid var(--dsw-alias-border-l3);
+  border-top-color:var(--dsw-alias-label-primary);border-radius:50%;animation:dcs-rot .8s linear infinite}
+@keyframes dcs-rot{to{transform:rotate(360deg)}}
+
+/* 浮层用 bg-layer-1（宿主定义的「主要抬升表面」），配软投影。
+   shell.overlay 这一层本身是 pointer-events:none 的穿透层，条目必须自己开回来，
+   否则面板点不动、点击会落到下面的应用上。 */
+.dcs-overlay{position:fixed;left:12px;bottom:60px;width:460px;max-width:calc(100vw - 24px);min-width:0;max-height:78vh;
+  overflow:auto;z-index:60;pointer-events:auto;padding:16px;background:var(--dsw-alias-bg-layer-1);
+  border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);
+  box-shadow:var(--dsw-elevation-soft),0 12px 32px #00000040}
+
+/* 侧栏底部按钮：这个槽位是「与设置并排的一行」，所以只能是一个内联胶囊，
+   不能用 width:100%（会挤压「设置」）。 */
+.dcs-side{display:inline-flex;align-items:center;gap:6px;flex:none;box-sizing:border-box;height:28px;
+  padding:0 10px;border:0.5px solid var(--dsw-alias-border-l4);border-radius:14px;background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:20px;cursor:pointer;white-space:nowrap}
+.dcs-side:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dcs-side:active{background:var(--dsw-alias-interactive-bg-active)}
+.dcs-side:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dcs-side-icon{display:inline-flex;width:14px;height:14px;align-items:center;justify-content:center;flex:0 0 auto}
+.dcs-side.compact{justify-content:center;padding:0;width:28px}
+`;
+
+exports.CSS = CSS;
+      },
+      "./conflict-options.js": (exports, module, __req) => {
+/**
+ * 冲突裁决选项的**单一事实来源**。
+ *
+ * 卡片上的分段控件和「一键全部设为」共用 optionsFor()，避免两边逻辑漂移。
+ *
+ * 定义顺序是刻意摆正的：DELETE_OPTIONS 必须早于 optionsFor。
+ * 旧 bundle 里 optionsFor 在被定义之前就引用了后文才 `const` 初始化的
+ * DELETE_OPTIONS，只因为「它只在渲染期被调用」才侥幸没炸（TDZ 陷阱）。
+ * 这里不再依赖调用时机。
+ */
+
+/** 会话相对本机 / 远端的四种状态 → 界面说法 */
+const STATE_LABEL = { same: '一致', differs: '与远端不同', 'remote-only': '仅远端', 'local-only': '仅本机' };
+
+/** 待裁决原因的文案（与宿主端 holdReasonText 保持一致的说法） */
+const REASON_LABEL = {
+  'divergent-session-history': '会话双方均有新增内容，无法拼接',
+  'header-mismatch': '会话表头不一致',
+  unreadable: '会话日志无法解析',
+  'corrupt-session-log': '会话日志已损坏（seq 不连续或重复）',
+  'text-overlap': '文件双方修改同一位置',
+  'binary-both-changed': '二进制文件双方均已修改',
+  'no-common-base': '无共同历史，无法判定改动来源',
+  'delete-local': '本机已删除，远端未修改',
+  'remote-deleted': '远端已删除，本机未修改',
+  'delete-modify': '本机已删除，远端已修改',
+  'modify-delete': '远端已删除，本机已修改',
+};
+
+/** 删除类冲突（不能用「保留本机 / 采用远端 / 两边都留」三选一解决） */
+const DELETE_REASONS = ['delete-local', 'remote-deleted', 'delete-modify', 'modify-delete'];
+
+function isDeleteReason(r) {
+  return DELETE_REASONS.includes(r);
+}
+
+/** 内容类冲突的三选一 */
+const CONTENT_OPTIONS = [
+  { value: 'local', label: '保留本机' },
+  { value: 'remote', label: '采用远端' },
+  { value: 'both', label: '两边都留' },
+];
+
+/**
+ * 删除类的两种选择在不同状态下含义完全不同，所以每个原因给一组自己的说法，
+ * 免得「删除 / 保留」在不同场景里被理解成不同的事。
+ * （定义在 optionsFor 之前 —— 见文件头。）
+ */
+const DELETE_OPTIONS = {
+  'delete-local': [{ value: 'delete', label: '同步删除到远端' }, { value: 'keep', label: '仅本机删除' }],
+  'delete-modify': [{ value: 'delete', label: '保留删除' }, { value: 'keep', label: '采用远端版本' }],
+  'modify-delete': [{ value: 'delete', label: '接受删除' }, { value: 'keep', label: '保留本机版本' }],
+  'remote-deleted': [{ value: 'delete', label: '本机同时删除' }, { value: 'keep', label: '本机保留' }],
+};
+
+/** 「一键全部设为」按钮上的统称（删除类的具体含义随冲突状态而定，卡片上会给出各自说法） */
+const BULK_LABEL = { local: '保留本机', remote: '采用远端', both: '两边都留', delete: '删除', keep: '保留' };
+
+/** 某个冲突可选的裁决 */
+function optionsFor(conflict) {
+  return isDeleteReason(conflict.reason)
+    ? DELETE_OPTIONS[conflict.reason] || [{ value: 'delete', label: '删除' }, { value: 'keep', label: '保留' }]
+    : CONTENT_OPTIONS;
+}
+
+exports.STATE_LABEL = STATE_LABEL;
+exports.REASON_LABEL = REASON_LABEL;
+exports.DELETE_REASONS = DELETE_REASONS;
+exports.isDeleteReason = isDeleteReason;
+exports.CONTENT_OPTIONS = CONTENT_OPTIONS;
+exports.DELETE_OPTIONS = DELETE_OPTIONS;
+exports.BULK_LABEL = BULK_LABEL;
+exports.optionsFor = optionsFor;
+      },
+      "./state/panel-state.js": (exports, module, __req) => {
+const { optionsFor, BULK_LABEL } = __req("./conflict-options.js");
+/**
+ * 面板状态的**纯逻辑**（不 import react，可直接单测：tests/client/panel-state.test.mjs）。
+ *
+ * 这里只做两件事：
+ *   1) 一个纯 reducer —— 状态是普通对象，变更走 panelSet(key, value)，
+ *      value 可以是函数（等价于 React 的函数式 setState）；
+ *   2) 派生数据的纯选择器 —— 过滤会话、目标工作区、条目过滤、计数、
+ *      「一键全部设为」的选项计数。
+ *
+ * 组件层（state/panel.js）只负责把这两样接到 React 上。
+ */
+
+/** 面板的全部状态字段与初值（showSidebar 由调用方从本机偏好注入） */
+function createInitialPanelState({ showSidebar = true } = {}) {
+  return {
+    status: null,
+    sessions: [],
+    workspaces: [],
+    direction: 'push',
+    scope: 'all',
+    selected: [],
+    includeWorkspace: false,
+    showSidebar,
+    query: '',
+    entries: [],
+    running: false,
+    runSummary: null,
+    pending: [],
+    decisions: {},
+    preview: null,
+    cfMsg: '',
+    repair: null,
+    busyMsg: '',
+    units: [],
+    unitsTotal: 0,
+    unitsReason: '',
+    unitsError: '',
+    unitFilter: 'todo',
+    ignore: { sessions: [], workspaces: [], workspaceFiles: {} },
+    wsIgnore: null,
+    cfgForm: null,
+    cfgMsg: '',
+    showCfg: false,
+  };
+}
+
+/** 动作：设置一个字段（value 可以是 (prev) => next） */
+function panelSet(key, value) {
+  return { type: 'set', key, value };
+}
+
+function panelReducer(state, action) {
+  if (!action || action.type !== 'set') return state;
+  const { key, value } = action;
+  if (!Object.prototype.hasOwnProperty.call(state, key)) {
+    // 字段名写错就说出来：静默忽略会变成「界面不更新」这种最难查的 bug。
+    throw new Error(`panelReducer: 未知字段 ${String(key)}`);
+  }
+  const next = typeof value === 'function' ? value(state[key]) : value;
+  if (Object.is(next, state[key])) return state;
+  return { ...state, [key]: next };
+}
+
+/* ================= 选择器（纯函数） ================= */
+
+/** 会话搜索：标题 / 目录 / id */
+function selectFilteredSessions(state) {
+  const q = state.query.trim().toLowerCase();
+  if (!q) return state.sessions;
+  return state.sessions.filter((s) => (s.title || '').toLowerCase().includes(q)
+    || (s.cwd || '').toLowerCase().includes(q)
+    || (s.id || '').toLowerCase().includes(q));
+}
+
+/** 会话 → 工作区显示名（没有归属就是「未分组」） */
+function workspaceName(workspaces, id) {
+  const w = workspaces.find((x) => x.id === id);
+  return w ? w.title : (id ? id.slice(0, 8) : '未分组');
+}
+
+/** 本次操作涉及的工作区：全部会话 → 全部；单个会话 → 所选会话归属的工作区 */
+function selectTargetWorkspaces(state) {
+  if (state.scope === 'all') return state.workspaces;
+  const owner = new Map(state.sessions.map((s) => [s.id, s.workspaceId]));
+  const wanted = new Set(state.selected.map((id) => owner.get(id)).filter(Boolean));
+  return state.workspaces.filter((w) => wanted.has(w.id));
+}
+
+/** 条目状态表的过滤：默认只看「与远端不同」的（A1 已同步不显示） */
+function selectFilteredUnits(state) {
+  return state.unitFilter === 'all' ? state.units : state.units.filter((u) => u.state !== 'A1');
+}
+
+function selectCounts(state) {
+  const decisionCount = state.units.filter((u) => u.needsDecision).length;
+  const diffCount = state.units.filter((u) => u.state !== 'A1' && u.state !== 'IGNORED').length;
+  const conflictCount = state.pending.reduce((a, p) => a + p.conflicts.length, 0);
+  const chosenCount = state.pending.reduce((a, p) => a + p.conflicts.filter((c) => state.decisions[c.id]).length, 0);
+  return { decisionCount, diffCount, conflictCount, chosenCount };
+}
+
+/**
+ * 「一键全部设为 X」：只统计真正支持该选项的冲突（删除类只支持 delete/keep，
+ * 内容类只支持 local/remote/both），所以按钮上的数字就是准确的影响面。
+ */
+function selectBulkChoices(state) {
+  const counts = new Map();
+  for (const p of state.pending) {
+    for (const c of p.conflicts) {
+      for (const o of optionsFor(c)) counts.set(o.value, (counts.get(o.value) || 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .filter(([, n]) => n > 0)
+    .map(([value, n]) => ({ value, n, label: BULK_LABEL[value] || value }));
+}
+
+/** 上次操作的 result（可能为空） */
+function selectRunResult(state) {
+  return (state.runSummary && state.runSummary.result) || null;
+}
+
+/** 过程日志标题后缀 */
+function selectProgressLabel(state) {
+  return `过程${state.running ? '（进行中）' : state.entries.length ? '' : '（未执行）'}`;
+}
+
+exports.createInitialPanelState = createInitialPanelState;
+exports.panelSet = panelSet;
+exports.panelReducer = panelReducer;
+exports.selectFilteredSessions = selectFilteredSessions;
+exports.workspaceName = workspaceName;
+exports.selectTargetWorkspaces = selectTargetWorkspaces;
+exports.selectFilteredUnits = selectFilteredUnits;
+exports.selectCounts = selectCounts;
+exports.selectBulkChoices = selectBulkChoices;
+exports.selectRunResult = selectRunResult;
+exports.selectProgressLabel = selectProgressLabel;
+      },
+      "./state/panel.js": (exports, module, __req) => {
+const { useState, useMemo, useCallback } = __req("./react.js");
+const { createInitialPanelState, panelReducer, panelSet } = __req("./state/panel-state.js");
+const { sidebarPref } = __req("./store.js");
+/**
+ * 面板状态 → React 的适配层。
+ *
+ * 原来 SyncPanel 里挂着 28 个 useState；现在收敛成「一个状态对象 + 一个纯 reducer」，
+ * 组件只拿到 { state, set }。
+ *
+ * 为什么不用 useReducer：客户端要能在宿主的 React 之外跑测试（tests/client 的最小
+ * React 替身只实现了 useState / useRef / useMemo / useCallback / useEffect），
+ * useReducer 不在其中。纯逻辑本身在 panel-state.js，可以完全脱离 react 单测。
+ */
+
+function usePanelState() {
+  const [state, setState] = useState(() => createInitialPanelState({ showSidebar: sidebarPref.value }));
+  const set = useCallback((key, value) => {
+    setState((prev) => panelReducer(prev, panelSet(key, value)));
+  }, []);
+  return useMemo(() => ({ state, set }), [state, set]);
+}
+
+exports.usePanelState = usePanelState;
+      },
+      "./state/panel-actions.js": (exports, module, __req) => {
+const { useRef, useCallback, useEffect } = __req("./react.js");
+const { jget, jpost } = __req("./api.js");
+const { sidebarPref } = __req("./store.js");
+const { optionsFor, BULK_LABEL } = __req("./conflict-options.js");
+/**
+ * 面板的全部副作用与异步动作（推送/取回/轮询/裁决/忽略/配置/修复）。
+ *
+ * 从 SyncPanel 的渲染体里整块搬出来，让 SyncPanel 只剩「组合」。
+ * 这里不持有界面文案结构，只维护状态与请求 —— 状态放在 state/panel-state.js 的纯 reducer 里。
+ *
+ * 三个轮询节奏（与原 bundle 一致，改动前先看 tests/client 里对 status 请求次数的断言）：
+ *   - 挂载时全量 refreshStatus + refreshUnits，之后空闲每 5s 一次轻量 ping；
+ *   - running 变化时补一次 refreshUnits + refreshStatus；
+ *   - 运行中每 500ms 增量拉 progress（sinceRef 游标）。
+ */
+
+function usePanelActions({ state, set }) {
+  const sinceRef = useRef(0);
+  const pendingSeenRef = useRef(-1);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const s = await jget('status');
+      set('status', s);
+      if (s && Array.isArray(s.sessions)) set('sessions', s.sessions);
+      if (s && Array.isArray(s.workspaces)) set('workspaces', s.workspaces);
+      const pend = Array.isArray(s.pending) ? s.pending : [];
+      set('pending', pend);
+      pendingSeenRef.current = pend.reduce((a, x) => a + (x.conflicts ? x.conflicts.length : 0), 0);
+      if (s && typeof s.showSidebarButton === 'boolean') { set('showSidebar', s.showSidebarButton); sidebarPref.set(s.showSidebarButton); }
+      if (s && s.current && typeof s.current.running === 'boolean') set('running', s.current.running);
+      if (s && s.lastRun && !s.lastRun.running) set('runSummary', s.lastRun);
+      return s;
+    } catch (err) {
+      set('status', { ok: false, error: String((err && err.message) || err) });
+      return null;
+    }
+  }, [set]);
+
+  const refreshUnits = useCallback(async () => {
+    try {
+      const r = await jget('units');
+      if (!r || r.ok === false) { set('unitsError', (r && r.error) || '读取条目状态失败'); return; }
+      if (!Array.isArray(r.units)) {
+        // 形状不对就说出来 —— 静默当成空表会显示成「暂无可比较数据」，
+        // 让人以为没有差异，而实际是接口返回坏了。
+        set('unitsError', `条目状态返回了意外的格式（units 是 ${typeof r.units}，不是数组）`);
+        return;
+      }
+      set('unitsError', '');
+      set('units', r.units);
+      set('unitsTotal', typeof r.total === 'number' ? r.total : r.units.length);
+      set('unitsReason', r.reason || '');
+      if (r.ignore) set('ignore', r.ignore);
+    } catch (e) { set('unitsError', '读取条目状态失败：' + (e?.message || e)); }
+  }, [set]);
+
+  const saveIgnore = useCallback(async (patch) => {
+    const r = await jpost('ignore', patch);
+    if (r && r.ok) { set('ignore', r.ignore); refreshUnits(); }
+    else set('busyMsg', '忽略设置保存失败：' + ((r && r.error) || '未知错误'));
+    return r;
+  }, [refreshUnits, set]);
+
+  const toggleIgnoreSession = useCallback(async (id) => {
+    const cur = Array.isArray(state.ignore.sessions) ? state.ignore.sessions : [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : cur.concat([id]);
+    await saveIgnore({ sessions: next });
+  }, [state.ignore, saveIgnore]);
+
+  const toggleIgnoreWorkspace = useCallback(async (id) => {
+    const cur = Array.isArray(state.ignore.workspaces) ? state.ignore.workspaces : [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : cur.concat([id]);
+    await saveIgnore({ workspaces: next });
+  }, [state.ignore, saveIgnore]);
+
+  const forceUnit = useCallback(async (u, mode) => {
+    set('busyMsg', '');
+    const r = await jpost('force', { path: u.path, mode });
+    if (r && r.ok) {
+      set('busyMsg', mode === 'pull'
+        ? `已以远端版本覆盖本机：${u.title || u.path}`
+        : `已将本机版本交付至远端：${u.title || u.path}`);
+    } else {
+      set('busyMsg', '强制覆盖失败：' + ((r && r.error) || '未知错误'));
+    }
+    refreshStatus();
+    refreshUnits();
+  }, [refreshStatus, refreshUnits, set]);
+
+  /** 「更改路径」：本机专属设置（写 storages/workspace-local-paths.json），不随仓库同步 */
+  const changeWorkspacePath = useCallback((w) => {
+    const next = window.prompt(`把工作区「${w.title || w.id}」在本机的目录改成：\n（留空表示恢复默认）`, w.path || '');
+    if (next === null) return;
+    jpost('workspace/path', { workspaceId: w.id, path: next }).then((r) => {
+      set('busyMsg', r && r.ok ? '' : '更新路径失败：' + ((r && r.error) || '未知错误'));
+      refreshStatus();
+    });
+  }, [refreshStatus, set]);
+
+  const openWsIgnore = useCallback(async (ws) => {
+    const r = await jget('workspace/ignore?workspaceId=' + encodeURIComponent(ws.id));
+    if (!r || r.ok === false) { set('busyMsg', '读取忽略文件失败：' + ((r && r.error) || '未知错误')); return; }
+    set('wsIgnore', { workspaceId: ws.id, title: r.title || ws.title, path: r.path, exists: r.exists, content: r.content || '', msg: '' });
+  }, [set]);
+
+  const createWsIgnore = useCallback(async (ws) => {
+    const r = await jpost('workspace/ignore', { workspaceId: ws.id, create: true });
+    if (!r || r.ok === false) { set('busyMsg', '创建忽略文件失败：' + ((r && r.error) || '未知错误')); return; }
+    set('wsIgnore', { workspaceId: ws.id, title: ws.title || ws.id, path: r.path, exists: true, content: r.content || '', msg: '已创建，编辑后保存即可。' });
+  }, [set]);
+
+  const saveWsIgnore = useCallback(async () => {
+    if (!state.wsIgnore) return;
+    const r = await jpost('workspace/ignore', { workspaceId: state.wsIgnore.workspaceId, content: state.wsIgnore.content });
+    if (!r || r.ok === false) { set('wsIgnore', { ...state.wsIgnore, msg: '保存失败：' + ((r && r.error) || '未知错误') }); return; }
+    set('wsIgnore', { ...state.wsIgnore, path: r.path, exists: true, msg: '已保存，下次同步该工作区时生效。' });
+  }, [state.wsIgnore, set]);
+
+  const alignNow = useCallback(async () => {
+    set('busyMsg', '');
+    const r = await jpost('align', {});
+    if (r && r.ok) {
+      set('busyMsg', r.upToDate
+        ? (r.ahead ? `本机已包含远端全部内容（领先 ${r.ahead} 个提交，均为本机此前交付的记录）。` : '本机与远端一致。')
+        : '已快进至远端。');
+    } else {
+      set('busyMsg', '重新对齐失败：' + ((r && r.error) || '未知错误'));
+    }
+    refreshStatus();
+    refreshUnits();
+  }, [refreshStatus, refreshUnits, set]);
+
+  /** 轻量心跳：只问「有没有在跑 / 上次结果 / 有几个待裁决」，不碰 git、不扫会话 */
+  const refreshLight = useCallback(async () => {
+    try {
+      const s = await jget('ping');
+      if (!s || s.ok === false) return;
+      set('running', Boolean(s.running));
+      if (s.lastRun && !s.lastRun.running) set('runSummary', s.lastRun);
+      if (typeof s.showSidebarButton === 'boolean') { set('showSidebar', s.showSidebarButton); sidebarPref.set(s.showSidebarButton); }
+      if (typeof s.pendingCount === 'number') {
+        if (s.pendingCount !== pendingSeenRef.current) {
+          pendingSeenRef.current = s.pendingCount;
+          if (s.pendingCount > 0) refreshStatus();
+        }
+      }
+    } catch { /* 下一轮再试 */ }
+  }, [refreshStatus, set]);
+
+  const pullProgress = useCallback(async () => {
+    try {
+      const r = await jget('progress?since=' + sinceRef.current);
+      if (!r || r.ok === false) return;
+      if (r.entries && r.entries.length) {
+        sinceRef.current = r.next;
+        set('entries', (prev) => prev.concat(r.entries));
+      }
+      if (typeof r.running === 'boolean') set('running', r.running);
+      if (r.summary) set('runSummary', r.summary);
+    } catch { /* 轮询失败下一轮再试 */ }
+  }, [set]);
+
+  const startRun = useCallback(async (dir) => {
+    set('busyMsg', '');
+    set('runSummary', null);
+    set('entries', []);
+    sinceRef.current = 0;
+    if (state.scope === 'session' && !state.selected.length) {
+      set('busyMsg', '请先选择会话，或将范围改为「全部会话」。');
+      return;
+    }
+    const r = await jpost('run', {
+      direction: dir,
+      scope: state.scope,
+      sessionIds: state.scope === 'session' ? state.selected : [],
+      includeWorkspace: state.includeWorkspace,
+      reason: 'web',
+    });
+    if (!r || r.ok === false) { set('busyMsg', (r && r.error) || '无法开始同步。'); return; }
+    set('running', true);
+    set('entries', [{ n: 0, t: Date.now(), level: 'step', text: `开始：${dir === 'push' ? '推送' : '取回'}（${state.scope === 'all' ? '全部会话' : '所选会话'}）` }]);
+  }, [state.scope, state.selected, state.includeWorkspace, set]);
+
+  const saveConfig = useCallback(async () => {
+    set('cfgMsg', '');
+    const r = await jpost('config', {
+      remote: state.cfgForm.remote,
+      branch: state.cfgForm.branch,
+      proxy: state.cfgForm.proxy,
+      autoRepo: state.cfgForm.autoRepo,
+      repoName: state.cfgForm.repoName,
+      workspaceBase: state.cfgForm.workspaceBase || '',
+      showSidebarButton: state.showSidebar,
+    });
+    if (r && r.ok) { set('cfgMsg', '已保存到 ' + r.configPath); sidebarPref.set(state.showSidebar); refreshStatus(); }
+    else set('cfgMsg', '保存失败：' + ((r && r.error) || '未知错误'));
+  }, [state.cfgForm, state.showSidebar, refreshStatus, set]);
+
+  const toggleSidebar = useCallback(async (next) => {
+    set('showSidebar', next);
+    sidebarPref.set(next);
+    const r = await jpost('config', { showSidebarButton: next });
+    if (!r || r.ok === false) {
+      set('busyMsg', '侧栏按钮设置保存失败：' + ((r && r.error) || '未知错误'));
+      sidebarPref.set(!next);
+      set('showSidebar', !next);
+    }
+  }, [set]);
+
+  const openPreview = useCallback(async (conflict) => {
+    const owner = state.pending.find((p) => p.conflicts.some((c) => c.id === conflict.id));
+    if (!owner) return;
+    const r = await jpost('pending/preview', { pendingId: owner.id, conflictId: conflict.id });
+    set('preview', { id: conflict.id, data: r });
+  }, [state.pending, set]);
+
+  const openRepair = useCallback(async (conflict) => {
+    set('cfMsg', '');
+    const r = await jget('session/repair?path=' + encodeURIComponent(conflict.path));
+    if (!r || r.ok === false) {
+      set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: null, msg: '无法预览：' + ((r && r.error) || '未知错误') });
+      return;
+    }
+    if (r.alreadyValid) {
+      set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: null, msg: '这份日志本来就是合法的，不需要修复。' });
+      return;
+    }
+    set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: r, msg: '' });
+  }, [set]);
+
+  /** 一键把支持某个选项的所有冲突都设成它（会覆盖已选的；只影响支持该选项的冲突） */
+  const applyBulk = useCallback((value) => {
+    const next = { ...state.decisions };
+    let n = 0;
+    let untouched = 0;
+    for (const p of state.pending) {
+      for (const c of p.conflicts) {
+        if (!optionsFor(c).some((o) => o.value === value)) {
+          // 不支持这个选项的（例如删除类只能选「删除/保留」）保持原样，
+          // 但如果它已经有选择，必须说出来 —— 否则用户会奇怪总数为什么对不上。
+          if (next[c.id]) untouched += 1;
+          continue;
+        }
+        next[c.id] = value;
+        n += 1;
+      }
+    }
+    set('decisions', next);
+    const label = BULK_LABEL[value] || value;
+    set('cfMsg', untouched
+      ? `已把 ${n} 项设为「${label}」；另有 ${untouched} 项不支持这个选项（例如删除类只能选「删除/保留」），它们的原有选择保持不变。请点击「应用所选」提交。`
+      : `已把 ${n} 项设为「${label}」，请点击「应用所选 ${n} 项」提交。`);
+  }, [state.decisions, state.pending, set]);
+
+  const applyRepair = useCallback(async () => {
+    if (!state.repair?.preview) return;
+    set('repair', { ...state.repair, busy: true, msg: '' });
+    const r = await jpost('session/repair', { path: state.repair.rel, confirm: true });
+    if (!r || r.ok === false) {
+      set('repair', { ...state.repair, busy: false, msg: '修复失败：' + ((r && r.error) || '未知错误') });
+      return;
+    }
+    set('repair', {
+      ...state.repair,
+      busy: false,
+      preview: null,
+      msg: `已修复：保留 ${r.keptRows} 行，丢弃 ${r.droppedRows} 行。原件备份在 ${r.backup}`,
+    });
+    refreshStatus();
+    refreshUnits();
+  }, [state.repair, refreshStatus, refreshUnits, set]);
+
+  /**
+   * 提交裁决。
+   *
+   * 行为取舍（保持原样）：按待裁决记录**逐个** POST，没有批量端点；中途失败时
+   * 前面的记录已经生效、后面的没有提交。所以失败提示必须如实报出「已应用 N 项」，
+   * 否则用户会误以为整体失败而重复提交。
+   */
+  const applyDecisions = useCallback(async () => {
+    set('cfMsg', '');
+    const chosen = state.pending.flatMap((p) => p.conflicts.filter((c) => state.decisions[c.id]));
+    if (!chosen.length) {
+      set('cfMsg', '请先选择处理方式，或用下面的「全部设为…」一键选中某一项。');
+      return;
+    }
+    let applied = 0;
+    let remaining = 0;
+    for (const p of state.pending) {
+      const ds = p.conflicts.filter((c) => state.decisions[c.id]).map((c) => ({ id: c.id, choice: state.decisions[c.id] }));
+      if (!ds.length) continue;
+      const r = await jpost('pending/resolve', { pendingId: p.id, decisions: ds });
+      if (!r || r.ok === false) {
+        set('cfMsg', (applied
+          ? `已应用 ${applied} 项；后续提交失败：${(r && r.error) || '未知错误'}`
+          : `裁决失败：${(r && r.error) || '未知错误'}`)
+          + '（未提交的选择仍保留在下面，可再次提交）');
+        refreshStatus();
+        refreshUnits();
+        return;
+      }
+      applied += ds.length;
+      remaining += Number(r.remaining) || 0;
+    }
+    set('decisions', {});
+    set('preview', null);
+    set('cfMsg', remaining
+      ? `已应用 ${applied} 项，剩余 ${remaining} 项待裁决。`
+      : `已应用 ${applied} 项，全部处理完毕。`);
+    refreshStatus();
+    refreshUnits();
+  }, [state.pending, state.decisions, refreshStatus, refreshUnits, set]);
+
+  const discardPending = useCallback(async () => {
+    for (const p of state.pending) await jpost('pending/discard', { pendingId: p.id });
+    set('decisions', {});
+    set('preview', null);
+    set('cfMsg', '已放弃本次待裁决记录（本机文件未改动）。');
+    refreshStatus();
+    refreshUnits();
+  }, [state.pending, refreshStatus, refreshUnits, set]);
+
+  /* ================= 轮询 / 初始化 ================= */
+
+  // 打开时拉一次全量；空闲只走轻量心跳（运行中由 progress 轮询驱动）
+  useEffect(() => {
+    refreshStatus();
+    refreshUnits();
+    const id = setInterval(() => { if (!state.running) refreshLight(); }, 5000);
+    return () => clearInterval(id);
+  }, [refreshStatus, refreshLight, refreshUnits, state.running]);
+
+  // 每次同步结束、以及初次挂载后，重算逐单元状态
+  useEffect(() => {
+    if (!state.running) { refreshUnits(); refreshStatus(); }
+  }, [state.running, refreshUnits, refreshStatus]);
+
+  // 运行中增量拉过程日志
+  useEffect(() => {
+    if (!state.running) return undefined;
+    pullProgress();
+    const id = setInterval(pullProgress, 500);
+    return () => clearInterval(id);
+  }, [state.running, pullProgress]);
+
+  // 连接设置表单：拿到 status 之后填一次草稿
+  useEffect(() => {
+    if (state.cfgForm || !state.status) return;
+    set('cfgForm', {
+      remote: state.status.remote || '',
+      branch: state.status.branch || 'main',
+      proxy: state.status.proxy || '',
+      autoRepo: state.status.autoRepo !== false,
+      repoName: state.status.repoName || 'dsh-sync',
+      workspaceBase: state.status.workspaceBase || '',
+    });
+  }, [state.status, state.cfgForm, set]);
+
+  return {
+    refreshStatus,
+    refreshUnits,
+    saveIgnore,
+    toggleIgnoreSession,
+    toggleIgnoreWorkspace,
+    forceUnit,
+    changeWorkspacePath,
+    openWsIgnore,
+    createWsIgnore,
+    saveWsIgnore,
+    alignNow,
+    startRun,
+    saveConfig,
+    toggleSidebar,
+    openPreview,
+    openRepair,
+    applyBulk,
+    applyRepair,
+    applyDecisions,
+    discardPending,
+  };
+}
+
+exports.usePanelActions = usePanelActions;
+      },
+      "./components/Checkbox.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+/**
+ * 复选框（对齐宿主 primitives/Checkbox：<label> 包住控件，标签文本即定位锚点）。
+ */
+
+function Checkbox({ checked, onChange, disabled, children }) {
+      return h('label', { className: 'dcs-check' },
+        h('input', { type: 'checkbox', checked: Boolean(checked), disabled: Boolean(disabled), onChange: (ev) => onChange(ev.target.checked) }),
+        h('span', null, children));
+    }
+
+exports.Checkbox = Checkbox;
+      },
+      "./components/ConfigForm.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { Checkbox } = __req("./components/Checkbox.js");
+/**
+ * 连接设置表单（仓库地址 / 分支 / 自动建仓仓库名 / Git 代理 / 工作区统一目录 / autoRepo）。
+ *
+ * 受控组件：草稿存在面板状态里（cfgForm），这里只回写。
+ * 只暴露界面能看到、且宿主 /api/config 接受的字段 —— 客户端从不发送
+ * repoOwner / commitMessage / workspaceBranchPrefix / workspaceExtraIgnore。
+ */
+
+function ConfigForm({ cfgForm, cfgMsg, setCfgForm, onSave }) {
+  return h('div', { style: { marginTop: 12 } },
+    h('div', { className: 'dcs-sec' },
+      h('div', { className: 'dcs-lab' }, '仓库地址'),
+      h('input', { className: 'dcs-in', value: cfgForm.remote, placeholder: 'https://github.com/你的账号/dsh-sync', onChange: (ev) => setCfgForm({ ...cfgForm, remote: ev.target.value }) })),
+    h('div', { className: 'dcs-grid', style: { marginTop: 8 } },
+      h('div', { className: 'dcs-sec' },
+        h('div', { className: 'dcs-lab' }, '分支'),
+        h('input', { className: 'dcs-in', value: cfgForm.branch, onChange: (ev) => setCfgForm({ ...cfgForm, branch: ev.target.value }) })),
+      h('div', { className: 'dcs-sec' },
+        h('div', { className: 'dcs-lab' }, '自动建仓的仓库名'),
+        h('input', { className: 'dcs-in', value: cfgForm.repoName, onChange: (ev) => setCfgForm({ ...cfgForm, repoName: ev.target.value }) }))),
+    h('div', { className: 'dcs-sec', style: { marginTop: 8 } },
+      h('div', { className: 'dcs-lab' }, 'Git 代理（可选）'),
+      h('input', { className: 'dcs-in', value: cfgForm.proxy, placeholder: 'http://127.0.0.1:7890', onChange: (ev) => setCfgForm({ ...cfgForm, proxy: ev.target.value }) })),
+    h('div', { className: 'dcs-sec', style: { marginTop: 8 } },
+      h('div', { className: 'dcs-lab' }, '工作区统一目录（可选）'),
+      h('input', { className: 'dcs-in', value: cfgForm.workspaceBase || '', placeholder: '留空则按登记表路径；必要时按本机主目录改写', onChange: (ev) => setCfgForm({ ...cfgForm, workspaceBase: ev.target.value }) })),
+    h('div', { style: { marginTop: 10 } },
+      h(Checkbox, { checked: cfgForm.autoRepo, onChange: (v) => setCfgForm({ ...cfgForm, autoRepo: v }) }, '远端为空时允许 gh 自动创建或复用私有仓库')),
+    h('div', { className: 'dcs-row', style: { marginTop: 12 } },
+      h('button', { className: 'dcs-btn dcs-btn-primary', type: 'button', onClick: onSave }, '保存连接设置')),
+    cfgMsg ? h('div', { className: cfgMsg.startsWith('已保存') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 8 } }, cfgMsg) : null);
+}
+
+exports.ConfigForm = ConfigForm;
+      },
+      "./components/StatusCard.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { ConfigForm } = __req("./components/ConfigForm.js");
+/**
+ * 状态卡：远端 / 分支 / 本地仓库 / 数据量 / 环境 / 与远端 / 单元统计，
+ * 以及「连接设置 / 刷新状态 / 重新对齐」三个操作。
+ * 连接设置是就地展开的 ConfigForm（草稿态由面板持有，这里只做受控渲染）。
+ */
+
+function StatusCard({
+  status, repo, workspaces, diffCount, decisionCount,
+  showCfg, onToggleCfg, onRefresh, onAlign, running,
+  cfgForm, cfgMsg, setCfgForm, onSaveConfig,
+}) {
+  return h('div', { className: 'dcs-card' },
+    h('dl', { className: 'dcs-kv' },
+      h('dt', null, '远端'), h('dd', { title: (status && status.remote) || '' }, (status && status.remote) || '（未配置，首次推送时自动创建私有仓库）'),
+      h('dt', null, '分支'), h('dd', null, (status && status.branch) || 'main'),
+      h('dt', null, '本地'), h('dd', null, repo && repo.exists
+        ? `${repo.head || '（无提交）'}${repo.remoteHead ? ` · 领先 ${repo.ahead} / 落后 ${repo.behind}` : ''} · 未提交 ${repo.dirty} 项`
+        : '本地仓库尚未初始化'),
+      h('dt', null, '数据'), h('dd', null, `本机会话 ${(status && status.localSessionCount) || 0} · 远端会话 ${(status && status.remoteSessionCount) || 0} · 工作区 ${workspaces.length}`),
+      h('dt', null, '环境'), h('dd', null, `${status && status.gitMissing ? '找不到 git' : 'git 正常'} · ${status && status.ghAvailable ? 'gh 已登录' : 'gh 不可用（跳过自动建仓与私有性校验）'}`),
+      h('dt', null, '与远端'), h('dd', null, `领先 ${(repo && repo.ahead) || 0} / 落后 ${(repo && repo.behind) || 0}；本机只会落后、不会分叉，落后项包含本机此前交付的提交`),
+      h('dt', null, '单元'), h('dd', null, diffCount ? `${diffCount} 个条目与远端不同，其中 ${decisionCount} 个待裁决` : '所有条目均与远端一致')),
+    h('div', { className: 'dcs-row', style: { marginTop: 10 } },
+      h('button', { className: 'dcs-btn dcs-btn-outline', type: 'button', onClick: onToggleCfg }, showCfg ? '收起' : '连接设置'),
+      h('button', { className: 'dcs-btn dcs-btn-outline', type: 'button', onClick: onRefresh }, '刷新状态'),
+      h('button', { className: 'dcs-btn dcs-btn-outline', type: 'button', disabled: running, title: '仅执行快进，不产生合并提交', onClick: onAlign }, '重新对齐（快进）')),
+    showCfg && cfgForm ? h(ConfigForm, { cfgForm, cfgMsg, setCfgForm, onSave: onSaveConfig }) : null);
+}
+
+exports.StatusCard = StatusCard;
+      },
+      "./components/Segmented.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+/**
+ * 分段控件（对齐宿主 primitives/SegmentedControl 的令牌与尺寸）。
+ */
+
+function Segmented({ value, onChange, options, disabled }) {
+      const found = options.findIndex((o) => o.value === value);
+      const index = Math.max(0, found);
+      return h('div', {
+        className: 'dcs-seg',
+        role: 'tablist',
+        style: { '--dcs-n': options.length, '--dcs-i': index },
+      },
+      // 没选中任何一项时（例如冲突刚出现、还没裁决）不画指示块，
+      // 否则看起来像默认已经选了第一项。
+      found >= 0 ? h('div', { className: 'dcs-seg-ind', 'aria-hidden': true }) : null,
+      options.map((o) => h('button', {
+        key: o.value,
+        type: 'button',
+        role: 'tab',
+        'aria-selected': value === o.value ? 'true' : 'false',
+        'data-on': value === o.value ? '1' : '0',
+        disabled: Boolean(disabled),
+        onClick: () => onChange(o.value),
+      }, o.label)));
+    }
+
+exports.Segmented = Segmented;
+      },
+      "./format.js": (exports, module, __req) => {
+/**
+ * 纯格式化工具（不依赖 react，可直接单测）。
+ */
+
+/** 时间戳 → `YYYY-MM-DD HH:mm`；空值给空串 */
+function fmtTime(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 字节数 → 人类可读；0 给 `0 B` */
+function fmtSize(n) {
+  if (!n) return '0 B';
+  const u = ['B', 'KB', 'MB', 'GB'];
+  let i = 0; let v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
+  return (i ? v.toFixed(1) : String(Math.round(v))) + ' ' + u[i];
+}
+
+exports.fmtTime = fmtTime;
+exports.fmtSize = fmtSize;
+      },
+      "./components/SessionList.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { STATE_LABEL } = __req("./conflict-options.js");
+const { fmtTime, fmtSize } = __req("./format.js");
+/**
+ * 会话搜索 + 单选列表（范围选「单个会话」时才渲染）。
+ * 每行显示标题、工作区 / 时间 / 体积，以及相对远端的状态胶囊。
+ */
+
+function SessionList({ sessions, query, setQuery, selected, setSelected, wsName }) {
+  return h('div', { className: 'dcs-sec', style: { marginTop: 4 } },
+    h('input', {
+      className: 'dcs-in',
+      placeholder: '搜索标题 / 目录 / ID',
+      value: query,
+      onChange: (ev) => setQuery(ev.target.value),
+    }),
+    h('div', { className: 'dcs-list' },
+      sessions.length === 0
+        ? h('div', { className: 'dcs-item', 'data-static': '1' }, h('span', { className: 'dcs-note' }, '无匹配会话'))
+        : sessions.map((s) => {
+          const on = selected.includes(s.id);
+          return h('label', { key: s.id, className: 'dcs-item', 'data-on': on ? '1' : '0' },
+            h('input', { type: 'radio', name: 'dcs-session', checked: on, onChange: () => setSelected([s.id]) }),
+            h('div', { className: 'dcs-txt' },
+              h('div', { className: 'dcs-t1' }, s.title || '(无标题会话)'),
+              h('div', { className: 'dcs-t2' }, `${wsName(s.workspaceId)} · ${fmtTime(s.mtime)} · ${fmtSize(s.size)}`)),
+            h('span', { className: 'dcs-pill is-' + s.state }, STATE_LABEL[s.state] || s.state));
+        })));
+}
+
+exports.SessionList = SessionList;
+      },
+      "./components/RunControls.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { Segmented } = __req("./components/Segmented.js");
+const { SessionList } = __req("./components/SessionList.js");
+const { workspaceName } = __req("./state/panel-state.js");
+/**
+ * 操作 + 范围：推送 / 取回的选择，全部会话 / 单个会话的范围，以及会话搜索列表。
+ */
+
+function RunControls({
+  direction, setDirection, running,
+  scope, setScope, selected, setSelected,
+  query, setQuery, sessions, workspaces,
+}) {
+  const wsName = (id) => workspaceName(workspaces, id);
+  return h('div', null,
+    h('div', { className: 'dcs-sec' },
+      h('div', { className: 'dcs-lab' }, '操作'),
+      h(Segmented, {
+        value: direction,
+        disabled: running,
+        onChange: setDirection,
+        options: [
+          { value: 'push', label: '推送（本机 → 远端）' },
+          { value: 'pull', label: '取回（远端 → 本机）' },
+        ],
+      }),
+      h('div', { className: 'dcs-note' },
+        direction === 'push'
+          ? '将本机改动提交并上传至 GitHub 私有仓库。'
+          : '将远端内容取回本机；双方均已修改且无法自动合并的条目需人工裁决。')),
+
+    h('div', { className: 'dcs-sec' },
+      h('div', { className: 'dcs-lab' }, '范围'),
+      h(Segmented, {
+        value: scope,
+        disabled: running,
+        onChange: (v) => { setScope(v); if (v === 'all') setSelected([]); },
+        options: [
+          { value: 'all', label: '全部会话' },
+          { value: 'session', label: '单个会话' },
+        ],
+      }),
+      scope === 'session'
+        ? h(SessionList, { sessions, query, setQuery, selected, setSelected, wsName })
+        : null));
+}
+
+exports.RunControls = RunControls;
+      },
+      "./components/UnitTable.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { Segmented } = __req("./components/Segmented.js");
+/**
+ * 逐单元状态表：每个会话 / 文件相对远端的差异，行内可忽略、可强制覆盖。
+ *
+ * 空态区分三种情况，别把它们混成一句话：
+ *   - unitsError：接口坏了（形状不对 / 请求失败）—— 必须显式报错；
+ *   - unitsReason === 'no-remote' / 'no-local'：还没有基线或还没有提交；
+ *   - 其余：确实都一致。
+ * （tests/client/render.test.mjs 对这里的源码有契约断言。）
+ */
+
+function UnitTable({
+  units, allUnits, unitsReason, unitsError,
+  unitFilter, setUnitFilter, running, onToggleIgnore, onForce,
+}) {
+  return h('div', { className: 'dcs-sec' },
+    h('div', { className: 'dcs-row' },
+      h('div', { className: 'dcs-lab' }, '条目状态'),
+      h('div', { className: 'dcs-spread' }),
+      h(Segmented, {
+        value: unitFilter,
+        onChange: setUnitFilter,
+        options: [
+          { value: 'todo', label: '未同步' },
+          { value: 'all', label: '全部' },
+        ],
+      })),
+    units.length === 0
+      ? h('div', { className: unitsError ? 'dcs-err' : 'dcs-note' },
+        unitsError
+          ? unitsError
+          : allUnits.length
+            ? '所有条目均与远端一致。'
+            : unitsReason === 'no-remote' ? '远端还没有基线，请先执行一次推送。'
+              : unitsReason === 'no-local' ? '本机仓库还没有任何提交。'
+                : '所有条目均与远端一致。')
+      : h('div', { className: 'dcs-list', style: { maxHeight: 220 } },
+        units.map((u) => h('div', { key: u.path, className: 'dcs-item', 'data-static': '1' },
+          h('div', { className: 'dcs-txt' },
+            h('div', { className: 'dcs-t1' }, u.title || u.path.split('/').pop()),
+            h('div', { className: 'dcs-t2', title: u.path }, `${u.stateLabel} · ${u.path}`)),
+          u.sessionId ? h('button', {
+            className: 'dcs-btn dcs-btn-outline',
+            type: 'button',
+            disabled: running,
+            title: u.muted ? '取消忽略，重新纳入同步' : '忽略：不同步，远端保持不变',
+            onClick: () => onToggleIgnore(u.sessionId),
+          }, u.muted ? '取消忽略' : '忽略') : null,
+          h('button', {
+            className: 'dcs-btn dcs-btn-outline',
+            type: 'button',
+            disabled: running || u.state === 'A1',
+            title: '无条件以远端版本覆盖本机',
+            onClick: () => onForce(u, 'pull'),
+          }, '用远端覆盖'),
+          h('button', {
+            className: 'dcs-btn dcs-btn-outline',
+            type: 'button',
+            disabled: running || u.state === 'A1',
+            title: '无条件以本机版本覆盖远端',
+            onClick: () => onForce(u, 'push'),
+          }, '用本机覆盖'),
+          h('span', { className: 'dcs-pill' + (u.needsDecision ? ' is-differs' : '') }, u.stateLabel)))),
+    h('div', { className: 'dcs-note' },
+      '被忽略的会话不参与同步，其落后状态不影响其他条目交付。'
+      + '「用远端覆盖 / 用本机覆盖」跳过合并判断，无条件采用所选一侧。'));
+}
+
+exports.UnitTable = UnitTable;
+      },
+      "./components/WorkspaceList.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { Checkbox } = __req("./components/Checkbox.js");
+/**
+ * 工作区列表：本机路径与来源说明、忽略规则入口、忽略开关、改本机路径。
+ * 「改路径」是显式询问（window.prompt）+ 立即写本机覆盖，逻辑在面板动作层。
+ */
+
+/** 路径来源 → 界面说法 */
+function pathSourceLabel(pathSource) {
+  if (pathSource === 'override') return ' · 本机指定';
+  if (pathSource === 'remapped') return ' · 按本机主目录改写';
+  if (pathSource === 'base') return ' · 统一目录';
+  return '';
+}
+
+function WorkspaceList({
+  includeWorkspace, setIncludeWorkspace, targetWorkspaces, running, ignore,
+  onOpenIgnore, onToggleIgnoreWorkspace, onChangePath,
+}) {
+  return h('div', { className: 'dcs-sec' },
+    h(Checkbox, { checked: includeWorkspace, disabled: running, onChange: setIncludeWorkspace }, '同时同步工作区里的项目文件'),
+    h('div', { className: 'dcs-note' },
+      includeWorkspace
+        ? `涉及 ${targetWorkspaces.length} 个工作区（node_modules、.git 等已排除）`
+        : '仅同步会话与设置。'),
+    includeWorkspace && targetWorkspaces.length ? h('div', { className: 'dcs-list', style: { maxHeight: 180 } },
+      targetWorkspaces.map((w) => h('div', { key: w.id, className: 'dcs-item', 'data-static': '1' },
+        h('div', { className: 'dcs-txt' },
+          h('div', { className: 'dcs-t1' }, w.title || w.id),
+          h('div', { className: 'dcs-t2', title: w.path || '' },
+            (w.path || '(无路径)')
+            + pathSourceLabel(w.pathSource)
+            + (w.exists ? '' : ' · 本机不存在，取回时创建'))),
+        h('button', {
+          className: 'dcs-btn dcs-btn-outline',
+          type: 'button',
+          disabled: running,
+          title: '编辑工作区根目录下的 .dsh-chat-sync-ignore（本机专属，不参与同步）',
+          onClick: () => onOpenIgnore(w),
+        }, '忽略规则'),
+        h('button', {
+          className: 'dcs-btn dcs-btn-outline',
+          type: 'button',
+          disabled: running,
+          title: (ignore.workspaces || []).includes(w.id) ? '取消忽略此工作区' : '忽略此工作区（不参与同步）',
+          onClick: () => onToggleIgnoreWorkspace(w.id),
+        }, (ignore.workspaces || []).includes(w.id) ? '取消忽略' : '忽略'),
+        h('button', {
+          className: 'dcs-btn dcs-btn-outline',
+          type: 'button',
+          disabled: running,
+          onClick: () => onChangePath(w),
+        }, '更改路径')))) : null);
+}
+
+exports.WorkspaceList = WorkspaceList;
+      },
+      "./components/WorkspaceIgnoreEditor.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+/**
+ * 工作区忽略规则编辑器：直接编辑工作区根目录下的 .dsh-chat-sync-ignore。
+ * 该文件是本机专属设置，不参与同步；规则同时作用于推送与取回。
+ */
+
+function WorkspaceIgnoreEditor({ wsIgnore, setWsIgnore, running, onSave, onCreate, onReload, onClose }) {
+  return h('div', { className: 'dcs-card' },
+    h('div', { className: 'dcs-row' },
+      h('div', { className: 'dcs-lab' }, `「${wsIgnore.title}」的忽略规则`),
+      h('div', { className: 'dcs-spread' }),
+      h('button', { className: 'dcs-btn dcs-btn-ghost', type: 'button', onClick: onClose }, '关闭')),
+    h('div', { className: 'dcs-note', style: { marginTop: 4 } },
+      wsIgnore.exists ? `文件：${wsIgnore.path}（每行一条，gitignore 语法；本机专属，不参与同步）` : `文件不存在：${wsIgnore.path}`),
+    wsIgnore.exists
+      ? h('textarea', {
+        className: 'dcs-in',
+        style: { height: 150, padding: 8, marginTop: 8, fontFamily: 'ui-monospace,Menlo,Consolas,monospace', fontSize: 11.5, lineHeight: 1.6, resize: 'vertical' },
+        value: wsIgnore.content,
+        spellCheck: false,
+        onChange: (ev) => setWsIgnore({ ...wsIgnore, content: ev.target.value }),
+      })
+      : h('div', { className: 'dcs-note', style: { marginTop: 8 } }, '点击「创建忽略文件」将在工作区根目录生成带说明的模板，之后可自行编辑。'),
+    h('div', { className: 'dcs-row', style: { marginTop: 8 } },
+      wsIgnore.exists
+        ? h('button', { className: 'dcs-btn dcs-btn-primary', type: 'button', disabled: running, onClick: onSave }, '保存忽略规则')
+        : h('button', { className: 'dcs-btn dcs-btn-primary', type: 'button', disabled: running, onClick: () => onCreate({ id: wsIgnore.workspaceId, title: wsIgnore.title }) }, '创建忽略文件'),
+      h('button', { className: 'dcs-btn dcs-btn-outline', type: 'button', disabled: running, onClick: () => onReload({ id: wsIgnore.workspaceId, title: wsIgnore.title }) }, '重新读取')),
+    wsIgnore.msg ? h('div', { className: wsIgnore.msg.startsWith('已') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 6 } }, wsIgnore.msg) : null);
+}
+
+exports.WorkspaceIgnoreEditor = WorkspaceIgnoreEditor;
+      },
+      "./components/LogView.js": (exports, module, __req) => {
+const { h, useRef, useEffect } = __req("./react.js");
+/**
+ * 过程日志：条目变化时自动滚到底部。
+ */
+
+function LogView({ entries }) {
+      const ref = useRef(null);
+      useEffect(() => {
+        const el = ref.current;
+        if (el) el.scrollTop = el.scrollHeight;
+      }, [entries.length]);
+      if (!entries.length) return h('div', { className: 'dcs-log' }, '暂无记录');
+      return h('div', { className: 'dcs-log', ref },
+        entries.map((en) => h('div', { key: en.n, className: 'l-' + en.level },
+          h('span', { className: 't' }, new Date(en.t).toLocaleTimeString()),
+          en.text)));
+    }
+
+exports.LogView = LogView;
+      },
+      "./components/RunResultCard.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+/**
+ * 上次操作的结果卡（方向 / 范围 / 耗时、失败的工作区、写入与合并计数、新会话提醒）。
+ */
+
+function RunResultCard({ runSummary, res }) {
+  if (!runSummary) return null;
+  return h('div', { className: 'dcs-card' },
+    h('div', { className: 'dcs-lab' },
+      `上次操作：${runSummary.direction === 'push' ? '推送' : runSummary.direction === 'pull' ? '取回' : runSummary.direction} · ${runSummary.scope === 'all' ? '全部会话' : runSummary.scope === 'session' ? '单个会话' : runSummary.scope} · ${Math.round((runSummary.durationMs || 0) / 1000)}s`),
+    h('div', { className: runSummary.error ? 'dcs-err' : 'dcs-ok', style: { marginTop: 4 } }, runSummary.error || '成功'),
+    res && Array.isArray(res.workspaces) && res.workspaces.some((w) => w.error)
+      ? h('div', { style: { marginTop: 6 } },
+        h('div', { className: 'dcs-lab' }, '失败的工作区'),
+        res.workspaces.filter((w) => w.error).map((w) => h('div', { key: w.id, className: 'dcs-err', style: { marginTop: 2 } },
+          `${w.title || w.id}：${String(w.error).split('\n')[0]}`)))
+      : null,
+    res && res.applied && res.applied.length
+      ? h('div', { className: 'dcs-note', style: { marginTop: 4 } }, `写入 ${res.applied.length} 个文件；自动合并 ${(res.merged || []).length} 个`)
+      : null,
+    res && res.pushed && res.pushed.length
+      ? h('div', { className: 'dcs-note', style: { marginTop: 4 } }, '已推送至远端。')
+      : null,
+    res && (res.applied || []).some((x) => x.added)
+      ? h('div', { className: 'dcs-warn', style: { marginTop: 4 } }, '本次取回包含新会话，需刷新 DSH 后才会出现在侧栏（必要时重启）。')
+      : null);
+}
+
+exports.RunResultCard = RunResultCard;
+      },
+      "./components/ConflictCard.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { Segmented } = __req("./components/Segmented.js");
+const { REASON_LABEL, isDeleteReason, optionsFor } = __req("./conflict-options.js");
+const { fmtSize } = __req("./format.js");
+/**
+ * 单个待裁决冲突卡：两侧内容对比、损坏日志的截断修复、裁决选项。
+ */
+
+function ConflictCard({ conflict, decisions, onDecide, onPreview, preview, repair, onRepair, onRepairApply }) {
+      const choice = decisions[conflict.id];
+      const p = preview && preview.id === conflict.id ? preview.data : null;
+      const reason = REASON_LABEL[conflict.reason] || conflict.reason;
+      // 日志损坏不能用「保留本机 / 采用远端」解决 —— 两个版本都可能打不开。
+      // 唯一安全的修法是截断到最后一个合法前缀（不触碰 seq 编号，引用不会错位）。
+      const broken = conflict.reason === 'corrupt-session-log' || conflict.reason === 'unreadable';
+      const mine = repair && repair.rel === conflict.path ? repair : null;
+      const fmtTime = (t) => (typeof t === 'number' ? new Date(t).toLocaleString() : '—');
+      const options = optionsFor(conflict);
+      return h('div', { className: 'dcs-cf' },
+        h('div', { className: 'dcs-cf-h', title: conflict.path }, conflict.title || conflict.path),
+        h('div', { className: 'dcs-t2' },
+          `${conflict.repo === 'main' ? '主数据' : '工作区'} · ${reason} · ${conflict.path}`),
+        isDeleteReason(conflict.reason) ? h('div', { className: 'dcs-note' }, '删除类裁决的两种选择分别对应「删除」与「保持现状」，建议先查看两侧内容。') : null,
+        broken ? h('div', { className: 'dcs-note' }, '日志已损坏（seq 不连续或重复），DSH 会拒绝加载整个会话。修法是截断到最后一个合法的前缀 —— 保留的部分一定完好，代价是对话会在某处提前结束。') : null,
+        broken ? h('div', { className: 'dcs-row', style: { marginTop: 8 } },
+          h('button', { className: 'dcs-btn dcs-btn-primary', type: 'button', disabled: !!mine?.busy, onClick: () => onRepair(conflict) },
+            mine?.preview ? '重新预览' : '预览修复')) : null,
+        mine?.preview ? h('div', { className: 'dcs-note', style: { marginTop: 6 } },
+          `共 ${mine.preview.totalRows} 行：保留 ${mine.preview.keepRows} 行，丢弃 ${mine.preview.dropRows} 行（第 ${mine.preview.firstProblem.line} 行 ${mine.preview.firstProblem.reason}：期望 seq ${mine.preview.firstProblem.expected}，实际 ${mine.preview.firstProblem.got}）`,
+          h('br'),
+          `丢弃的时间范围：${fmtTime(mine.preview.droppedFrom)} ~ ${fmtTime(mine.preview.droppedTo)}；类型：${(mine.preview.droppedTypes || []).join('、') || '(未知)'}`,
+          h('br'),
+          '执行前会把原件备份到 <DSH_HOME>/.chat-sync/session-backup/，随时可以手工换回。') : null,
+        mine?.preview ? h('div', { className: 'dcs-row', style: { marginTop: 6 } },
+          h('button', { className: 'dcs-btn dcs-btn-danger', type: 'button', disabled: !!mine.busy, onClick: onRepairApply },
+            mine.busy ? '正在截断…' : `确认截断（丢弃 ${mine.preview.dropRows} 行）`)) : null,
+        mine?.msg ? h('div', { className: mine.msg.startsWith('已修复') || mine.msg.includes('本来就是合法') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 6 } }, mine.msg) : null,
+        h('div', { className: 'dcs-row', style: { marginTop: 8 } },
+          h(Segmented, {
+            value: choice || '',
+            onChange: (v) => onDecide(conflict.id, v),
+            options,
+          }),
+          h('button', { className: 'dcs-btn dcs-btn-outline', type: 'button', onClick: () => onPreview(conflict) },
+            p ? '刷新对比' : '查看两侧内容'),
+          choice ? h('span', { className: 'dcs-ok' }, '已选') : h('span', { className: 'dcs-note' }, '未选')),
+        p && p.ok !== false && p.kind === 'session' ? h('div', { className: 'dcs-grid', style: { marginTop: 8 } },
+          h('div', null,
+            h('div', { className: 'dcs-lab' }, `本机（${p.local?.events ?? 0} 条事件）`),
+            h('div', { className: 'dcs-pre' }, (p.local?.messages || []).slice(-4).map((m) => `${m.role === 'user' ? '你' : '助手'}：${m.text}`).join('\n\n') || p.local?.reason || '(空)')),
+          h('div', null,
+            h('div', { className: 'dcs-lab' }, `远端（${p.remote?.events ?? 0} 条事件）`),
+            h('div', { className: 'dcs-pre' }, (p.remote?.messages || []).slice(-4).map((m) => `${m.role === 'user' ? '你' : '助手'}：${m.text}`).join('\n\n') || p.remote?.reason || '(空)'))) : null,
+        p && p.ok !== false && p.kind === 'text' ? h('div', { className: 'dcs-grid', style: { marginTop: 8 } },
+          h('div', null,
+            h('div', { className: 'dcs-lab' }, '本机'),
+            h('div', { className: 'dcs-pre' }, p.local ? (p.local.binary ? `(二进制 ${fmtSize(p.local.bytes)})` : p.local.text) : '（本机无此文件）')),
+          h('div', null,
+            h('div', { className: 'dcs-lab' }, '远端'),
+            h('div', { className: 'dcs-pre' }, p.remote ? (p.remote.binary ? `(二进制 ${fmtSize(p.remote.bytes)})` : p.remote.text) : '（未留存远端版本）'))) : null,
+        p && p.ok === false ? h('div', { className: 'dcs-err', style: { marginTop: 6 } }, String(p.error)) : null);
+    }
+
+exports.ConflictCard = ConflictCard;
+      },
+      "./components/ConflictPanel.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { ConflictCard } = __req("./components/ConflictCard.js");
+/**
+ * 冲突裁决区：逐项 ConflictCard + 「一键全部设为」+ 应用 / 放弃。
+ *
+ * 就地反馈（cfMsg）刻意留在这个区块里 —— 它必须出现在用户正在看的地方，
+ * 而不是面板顶部的 busyMsg。
+ */
+
+function ConflictPanel({
+  pending, decisions, setDecisions, preview, repair,
+  running, cfMsg, conflictCount, chosenCount, bulkChoices,
+  onPreview, onRepair, onRepairApply, onApplyBulk, onApply, onDiscard,
+}) {
+  if (!conflictCount) return null;
+  return h('div', { className: 'dcs-card' },
+    h('div', { className: 'dcs-row' },
+      h('div', { className: 'dcs-lab' }, `待裁决冲突（${conflictCount} 项）`),
+      h('div', { className: 'dcs-spread' }),
+      h('span', { className: chosenCount ? 'dcs-pill is-differs' : 'dcs-pill' }, `已选 ${chosenCount} / ${conflictCount}`)),
+    h('div', { className: 'dcs-note', style: { marginBottom: 10 } },
+      '以下条目双方均已修改，自动合并会丢失内容，故暂停于此。本机文件未改动。可分批裁决。'),
+    pending.flatMap((p) => p.conflicts.map((c) => h(ConflictCard, {
+      key: c.id,
+      conflict: c,
+      decisions,
+      onDecide: (id, v) => setDecisions((prev) => ({ ...prev, [id]: v })),
+      onPreview,
+      preview,
+      repair,
+      onRepair,
+      onRepairApply,
+    }))),
+    // 一键全选单独一行：选项最多 5 个，挤在主动作旁边会把「应用」埋掉
+    bulkChoices.length ? h('div', { className: 'dcs-row', style: { marginTop: 12 } },
+      h('span', { className: 'dcs-note' }, '一键全部设为：'),
+      bulkChoices.map((o) => h('button', {
+        key: o.value,
+        className: 'dcs-btn dcs-btn-outline',
+        type: 'button',
+        disabled: running,
+        title: `把支持这一选项的 ${o.n} 项一次全设为「${o.label}」（会覆盖已选的）`,
+        onClick: () => onApplyBulk(o.value),
+      }, `${o.label}（${o.n}）`))) : null,
+    h('div', { className: 'dcs-row', style: { marginTop: 8 } },
+      h('button', {
+        className: 'dcs-btn dcs-btn-primary',
+        type: 'button',
+        disabled: running || !chosenCount,
+        onClick: onApply,
+      }, chosenCount ? `应用所选 ${chosenCount} 项` : '应用所选项目'),
+      h('button', { className: 'dcs-btn dcs-btn-danger', type: 'button', disabled: running, onClick: onDiscard }, '放弃本次裁决记录')),
+    cfMsg ? h('div', { className: cfMsg.startsWith('已应用') || cfMsg.startsWith('已把') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 8 } }, cfMsg) : null,
+    h('div', { className: 'dcs-note', style: { marginTop: 8 } },
+      '「两边都留」：会话将把远端版本导入为新会话（不覆盖本机原会话）；其他文件另存为 <文件名>.remote-<时间>。'));
+}
+
+exports.ConflictPanel = ConflictPanel;
+      },
+      "./components/SyncPanel.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { overlay } = __req("./store.js");
+const { CSS } = __req("./styles.js");
+const { usePanelState } = __req("./state/panel.js");
+const { usePanelActions } = __req("./state/panel-actions.js");
+const { selectFilteredSessions, selectTargetWorkspaces, selectFilteredUnits, selectCounts, selectBulkChoices, selectRunResult, selectProgressLabel } = __req("./state/panel-state.js");
+const { StatusCard } = __req("./components/StatusCard.js");
+const { RunControls } = __req("./components/RunControls.js");
+const { UnitTable } = __req("./components/UnitTable.js");
+const { WorkspaceList } = __req("./components/WorkspaceList.js");
+const { WorkspaceIgnoreEditor } = __req("./components/WorkspaceIgnoreEditor.js");
+const { Checkbox } = __req("./components/Checkbox.js");
+const { LogView } = __req("./components/LogView.js");
+const { RunResultCard } = __req("./components/RunResultCard.js");
+const { ConflictPanel } = __req("./components/ConflictPanel.js");
+/**
+ * 主面板：只做**组合**。
+ *
+ * 拆分前这里是 700 行（28 个 useState + 全部异步动作 + 全部渲染块）。
+ * 现在它只负责：
+ *   - 从 state/panel.js 取收敛后的状态；
+ *   - 从 state/panel-actions.js 取动作；
+ *   - 从 state/panel-state.js 的选择器取派生数据；
+ *   - 把各区块交给 components/ 下的子组件渲染（顺序与拆分前一致）。
+ * 两个入口（settings.section 的整页、shell.overlay 的浮层）共用这一个组件，
+ * 差别只有 variant 决定的根类名与页头的「关闭」按钮。
+ */
+
+function SyncPanel({ variant, t }) {
+  const panel = usePanelState();
+  const state = panel.state;
+  const set = panel.set;
+  const actions = usePanelActions({ state, set });
+
+  const filtered = selectFilteredSessions(state);
+  const targetWorkspaces = selectTargetWorkspaces(state);
+  const filteredUnits = selectFilteredUnits(state);
+  const { decisionCount, diffCount, conflictCount, chosenCount } = selectCounts(state);
+  const bulkChoices = selectBulkChoices(state);
+  const res = selectRunResult(state);
+  const repo = state.status && state.status.repo;
+
+  return h('div', { className: variant === 'overlay' ? 'dcs-root dcs-overlay' : 'dcs-root' },
+    h('style', null, CSS),
+
+    // —— 页头 ——
+    h('div', { className: 'dcs-head' },
+      h('div', { className: 'dcs-h' }, t('title')),
+      variant === 'overlay'
+        ? h('button', { className: 'dcs-btn dcs-btn-ghost', type: 'button', onClick: () => overlay.set(false) }, '关闭')
+        : null),
+
+    // —— 状态卡（含就地展开的连接设置） ——
+    h(StatusCard, {
+      status: state.status,
+      repo,
+      workspaces: state.workspaces,
+      diffCount,
+      decisionCount,
+      showCfg: state.showCfg,
+      onToggleCfg: () => set('showCfg', (v) => !v),
+      onRefresh: actions.refreshStatus,
+      onAlign: actions.alignNow,
+      running: state.running,
+      cfgForm: state.cfgForm,
+      cfgMsg: state.cfgMsg,
+      setCfgForm: (v) => set('cfgForm', v),
+      onSaveConfig: actions.saveConfig,
+    }),
+
+    // —— 操作 + 范围 ——
+    h(RunControls, {
+      direction: state.direction,
+      setDirection: (v) => set('direction', v),
+      running: state.running,
+      scope: state.scope,
+      setScope: (v) => set('scope', v),
+      selected: state.selected,
+      setSelected: (v) => set('selected', v),
+      query: state.query,
+      setQuery: (v) => set('query', v),
+      sessions: filtered,
+      workspaces: state.workspaces,
+    }),
+
+    // —— 逐单元状态 ——
+    h(UnitTable, {
+      units: filteredUnits,
+      allUnits: state.units,
+      unitsReason: state.unitsReason,
+      unitsError: state.unitsError,
+      unitFilter: state.unitFilter,
+      setUnitFilter: (v) => set('unitFilter', v),
+      running: state.running,
+      onToggleIgnore: actions.toggleIgnoreSession,
+      onForce: actions.forceUnit,
+    }),
+
+    // —— 工作区 ——
+    h(WorkspaceList, {
+      includeWorkspace: state.includeWorkspace,
+      setIncludeWorkspace: (v) => set('includeWorkspace', v),
+      targetWorkspaces,
+      running: state.running,
+      ignore: state.ignore,
+      onOpenIgnore: actions.openWsIgnore,
+      onToggleIgnoreWorkspace: actions.toggleIgnoreWorkspace,
+      onChangePath: actions.changeWorkspacePath,
+    }),
+
+    // —— 工作区忽略规则编辑器 ——
+    state.wsIgnore ? h(WorkspaceIgnoreEditor, {
+      wsIgnore: state.wsIgnore,
+      setWsIgnore: (v) => set('wsIgnore', v),
+      running: state.running,
+      onSave: actions.saveWsIgnore,
+      onCreate: actions.createWsIgnore,
+      onReload: actions.openWsIgnore,
+      onClose: () => set('wsIgnore', null),
+    }) : null,
+
+    // —— 侧栏按钮开关 ——
+    h('div', { className: 'dcs-sec' },
+      h(Checkbox, { checked: state.showSidebar, disabled: state.running, onChange: actions.toggleSidebar }, '在侧栏左下角显示同步按钮'),
+      h('div', { className: 'dcs-note' }, '关闭后仅保留「设置 → 会话同步」入口。')),
+
+    // —— 开始 ——
+    h('div', { className: 'dcs-row' },
+      h('button', {
+        className: 'dcs-btn dcs-btn-primary dcs-btn-md',
+        type: 'button',
+        disabled: state.running,
+        onClick: () => actions.startRun(state.direction),
+      }, state.running ? '同步中…' : (state.direction === 'push' ? '开始推送' : '开始取回')),
+      state.running ? h('span', { className: 'dcs-spin' }) : null,
+      state.runSummary && !state.running
+        ? h('span', { className: state.runSummary.error ? 'dcs-err' : 'dcs-ok' }, state.runSummary.error ? ('未完成：' + state.runSummary.error) : '完成')
+        : null),
+    state.busyMsg ? h('div', { className: 'dcs-err' }, state.busyMsg) : null,
+
+    // —— 过程 ——
+    h('div', { className: 'dcs-sec' },
+      h('div', { className: 'dcs-lab' }, selectProgressLabel(state)),
+      h(LogView, { entries: state.entries })),
+
+    // —— 上次结果 ——
+    state.runSummary && !state.running ? h(RunResultCard, { runSummary: state.runSummary, res }) : null,
+
+    // —— 冲突裁决 ——
+    h(ConflictPanel, {
+      pending: state.pending,
+      decisions: state.decisions,
+      setDecisions: (v) => set('decisions', v),
+      preview: state.preview,
+      repair: state.repair,
+      running: state.running,
+      cfMsg: state.cfMsg,
+      conflictCount,
+      chosenCount,
+      bulkChoices,
+      onPreview: actions.openPreview,
+      onRepair: actions.openRepair,
+      onRepairApply: actions.applyRepair,
+      onApplyBulk: actions.applyBulk,
+      onApply: actions.applyDecisions,
+      onDiscard: actions.discardPending,
+    }),
+
+    state.status && !state.status.remote && !(repo && repo.remoteHead)
+      ? h('div', { className: 'dcs-note' }, '尚未配置远端仓库。点击「开始推送」将通过 gh 自动创建或复用私有仓库。')
+      : null);
+}
+
+exports.SyncPanel = SyncPanel;
+      },
+      "./entry.js": (exports, module, __req) => {
+const { h } = __req("./react.js");
+const { jget } = __req("./api.js");
+const { overlay, sidebarPref, useStore } = __req("./store.js");
+const { SidebarButton } = __req("./components/SidebarButton.js");
+const { SyncPanel } = __req("./components/SyncPanel.js");
+/**
+ * 浏览器端入口（打包入口）。
+ *
+ * 导出 `client` —— 它就是宿主工厂的返回值 `{ name, inject, apply }`：
+ * 打包产物（根目录 client.js，见 scripts/client-shell.mjs）长这样：
+ *
+ *   window.__ModuleLoader__.load({
+ *     id: '@charara97/dsh-session-sync',
+ *     factory: (require) => { ...模块表 + __req...; return __req('./entry.js').client; },
+ *   });
+ *
+ * 所以 `id`（bundle 名，包名）与 `name`（模块名 dsh-chat-sync）是两个不同的字符串，
+ * 顺序 / id / order / name 全部照旧 —— 界面契约一个字节都不能变。
+ *
+ * 三个槽位：
+ *   sidebar.footer.action  侧栏左下角按钮（order 30，带 label）
+ *   shell.overlay          浮层宿主（order 200）
+ *   settings.section       设置页整页（order 410，带 label）
+ */
+
+/** locale 命名空间。注意：locale/*.json 是插件市场的静态词典，与此处无关 */
+const NS = 'dsh-chat-sync';
+
+const DICT = {
+  zh: { title: '会话同步', openPanel: '打开会话同步面板', running: '同步中…' },
+  en: { title: 'Chat Sync', openPanel: 'Open the chat sync panel', running: 'Syncing…' },
+};
+
+/** 浮层宿主：只有打开时才挂载面板（同一套 SyncPanel 的浮层形态） */
+function OverlayHost(props) {
+  const open = useStore(overlay);
+  if (!open) return null;
+  return h(SyncPanel, { variant: 'overlay', t: props.t });
+}
+
+/** 设置页：同一套 SyncPanel 的整页形态 */
+function SettingsSection(props) {
+  return h(SyncPanel, { variant: 'page', t: props.t });
+}
+
+const client = {
+  name: 'dsh-chat-sync',
+  inject: ['slots', 'locale'],
+  apply(ctx) {
+    let t = (k) => k;
+    try {
+      const off1 = ctx.locale.register(NS, 'zh', DICT.zh);
+      const off2 = ctx.locale.register(NS, 'en', DICT.en);
+      t = ctx.locale.bind(NS);
+      ctx.effect(() => () => { try { off1(); } catch { /* ignore */ } try { off2(); } catch { /* ignore */ } });
+    } catch { /* 词典注册失败就退回 key 本身 */ }
+
+    // 先问一次宿主：侧栏按钮要不要显示（默认显示）
+    jget('ping').then((s) => {
+      if (s && typeof s.showSidebarButton === 'boolean') sidebarPref.set(s.showSidebarButton);
+    }).catch(() => {});
+
+    ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+      name: 'sidebar.footer.action',
+      id: 'dsh-chat-sync-button',
+      order: 30,
+      label: () => t('title'),
+    }, (props) => h(SidebarButton, { ...props, t })));
+
+    ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+      name: 'shell.overlay',
+      id: 'dsh-chat-sync-overlay',
+      order: 200,
+    }, (props) => h(OverlayHost, { ...props, t })));
+
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section',
+      id: 'dsh-chat-sync-section',
+      order: 410,
+      label: () => t('title'),
+    }, (props) => h(SettingsSection, { ...props, t })));
+  },
+};
+
+exports.client = client;
+      },
+    };
+
+    // —— 内部 require：只解析本 bundle 内的相对路径 ——
+    const __cache = Object.create(null);
+    function __req(id) {
+      const def = __modules[id];
+      if (!def) {
+        throw new Error('dsh-chat-sync: 无法解析模块 ' + JSON.stringify(id)
+          + '（内部 require 只解析本 bundle 内的相对路径；裸模块名必须交给宿主 require）');
+      }
+      let hit = __cache[id];
+      if (!hit) {
+        hit = __cache[id] = { exports: {} };
+        def(hit.exports, hit, __req);
+      }
+      return hit.exports;
+    }
+
+    return __req("./entry.js").client;
+  },
+});

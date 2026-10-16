@@ -1,0 +1,261 @@
+# 工程架构
+
+> 逻辑规格见 [design-sync-model.md](design-sync-model.md)，实战笔记见 [HANDOFF.md](HANDOFF.md)。
+> 本文只讲**代码怎么放、依赖往哪走、每个模块负责什么**。
+
+## 0. 一句话
+
+**纯 domain 核判定，app 用例编排，adapters 干脏活，interfaces 只是门面。**
+所有"该怎么做"的决策是纯函数；所有 IO 在适配器里；push、pull、裁决共用同一份计划。
+
+## 1. 分层与依赖方向
+
+```
+interfaces ──► app ──► domain          domain 只依赖自己（零 IO、零 node: 内置模块）
+     │           │
+     │           ▼
+     │        ports  ◄── adapters
+     └──► composition ──► 全部（唯一允许"什么都知道"的地方）
+```
+
+规则（由 [tests/unit/dependency-rules.test.mjs](../tests/unit/dependency-rules.test.mjs) 断言）：
+
+1. `src/domain/**` 不得 import `src/adapters/**`、`src/app/**`、`src/interfaces/**`，
+   也不得 import 任何 `node:` 内置模块或第三方包。**纯函数、纯数据。**
+2. `src/app/**` 只 import `src/domain/**`、`src/ports/**`、`src/shared/**`。
+   不得 import `src/adapters/**`（适配器由 composition 注入）。
+3. `src/adapters/**` 只 import `src/ports/**`（实现它）与 `src/shared/**`。
+4. `src/interfaces/**` 只 import `src/app/**`、`src/ports/**`、`src/shared/**`
+   （由 composition 把已装配的用例交给它）。
+5. 只有 `src/composition/**` 可以 import 适配器并完成装配。
+
+## 2. 目录（实际结构）
+
+```
+index.js
+client.js
+package.json
+cordis.patch.yml
+src/
+   ├─ adapters/
+   │  ├─ fs-node/
+   │  │  └─ index.js
+   │  ├─ git-cli/
+   │  │  └─ index.js
+   │  ├─ host-dsh/
+   │  │  └─ index.js
+   │  ├─ process/
+   │  │  └─ exec.js
+   │  ├─ reporter/
+   │  │  └─ index.js
+   │  ├─ stores-file/
+   │  │  └─ index.js
+   │  └─ zstd-node/
+   │     └─ index.js
+   ├─ app/
+   │  ├─ align.js
+   │  ├─ deliver.js
+   │  ├─ delivery-commit.js
+   │  ├─ git-queries.js
+   │  ├─ git-read.js
+   │  ├─ log-transfer.js
+   │  ├─ pull-main.js
+   │  ├─ push-main.js
+   │  ├─ repo-setup.js
+   │  ├─ resolve.js
+   │  ├─ run-manager.js
+   │  ├─ scope.js
+   │  ├─ session-repair.js
+   │  ├─ snapshot.js
+   │  ├─ status.js
+   │  ├─ sync-prefs.js
+   │  ├─ text-merge.js
+   │  └─ workspaces.js
+   ├─ composition/
+   │  └─ create-engine.js
+   ├─ domain/
+   │  ├─ classify.js
+   │  ├─ decisions.js
+   │  ├─ ignore.js
+   │  ├─ merge-policy.js
+   │  ├─ paths.js
+   │  ├─ plan.js
+   │  ├─ session-guard.js
+   │  ├─ session-log.js
+   │  └─ unit.js
+   ├─ interfaces/
+   │  ├─ agent/
+   │  │  └─ tool.js
+   │  ├─ client/
+   │  │  ├─ components/
+   │  │  │  ├─ Checkbox.js
+   │  │  │  ├─ ConfigForm.js
+   │  │  │  ├─ ConflictCard.js
+   │  │  │  ├─ ConflictPanel.js
+   │  │  │  ├─ LogView.js
+   │  │  │  ├─ RunControls.js
+   │  │  │  ├─ RunResultCard.js
+   │  │  │  ├─ Segmented.js
+   │  │  │  ├─ SessionList.js
+   │  │  │  ├─ SidebarButton.js
+   │  │  │  ├─ StatusCard.js
+   │  │  │  ├─ SyncIcon.js
+   │  │  │  ├─ SyncPanel.js
+   │  │  │  ├─ UnitTable.js
+   │  │  │  ├─ WorkspaceIgnoreEditor.js
+   │  │  │  └─ WorkspaceList.js
+   │  │  ├─ state/
+   │  │  │  ├─ panel-actions.js
+   │  │  │  ├─ panel-state.js
+   │  │  │  └─ panel.js
+   │  │  ├─ api.js
+   │  │  ├─ conflict-options.js
+   │  │  ├─ entry.js
+   │  │  ├─ format.js
+   │  │  ├─ react.js
+   │  │  ├─ store.js
+   │  │  └─ styles.js
+   │  ├─ http/
+   │  │  ├─ preview.js
+   │  │  ├─ respond.js
+   │  │  └─ routes.js
+   │  └─ run-args.js
+   ├─ ports/
+   │  ├─ fs-port.js
+   │  ├─ git-port.js
+   │  ├─ host-port.js
+   │  ├─ reporter-port.js
+   │  ├─ stores-port.js
+   │  └─ zstd-port.js
+   └─ shared/
+      ├─ defaults.js
+      ├─ dsh-layout.js
+      ├─ format.js
+      ├─ git-errors.js
+      ├─ paths.js
+      └─ summarize.js
+scripts/
+   ├─ build-client.mjs
+   ├─ bundle-client.mjs
+   └─ client-shell.mjs
+tests/
+   ├─ client/
+   │  ├─ panel-state.test.mjs
+   │  └─ render.test.mjs
+   ├─ contract/
+   │  └─ http-shape.test.mjs
+   ├─ helpers/
+   │  └─ harness.mjs
+   ├─ integration/
+   │  ├─ delivery.test.mjs
+   │  └─ engine.test.mjs
+   └─ unit/
+      ├─ adapters.test.mjs
+      ├─ dependency-rules.test.mjs
+      ├─ domain.test.mjs
+      ├─ plan.test.mjs
+      ├─ resolve.test.mjs
+      ├─ session-guard.test.mjs
+      ├─ session-log.test.mjs
+      ├─ status.test.mjs
+      └─ workspaces.test.mjs
+docs/
+   ├─ HANDOFF.md
+   ├─ architecture.md
+   └─ design-sync-model.md
+locale/
+   ├─ en.json
+   └─ zh.json
+```
+
+每个模块开头都有一句「为什么存在」；不要往这棵树里加没有职责说明的文件。
+
+## 3. domain：唯一的判定处
+
+| 模块 | 职责 | 关键导出 |
+| --- | --- | --- |
+| `classify.js` | 规格表 A：`(B, L, R)` → `A1..A13` | `classifyState(b,l,r)`、`STATE_LABEL` |
+| `unit.js` | 单元形状与类型判定、路径谓词 | `unitKindOf`、`isSessionLogPath`、`isRegenerableCache`、`sessionIdOfPath`、`sessionCacheIdOf`、`holdReasonText` |
+| `session-log.js` | 表头/解码/seq 校验/严格后缀合并/复制成新会话 | `decodeSessionLog`、`validateSessionLog`、`mergeSessionLog`、`duplicateSessionLog`、`sessionSlugFromCwd` |
+| `session-guard.js` | **「只增不减」不变量**：写前分类、超集校验、快进前预检、修复预览 | `SessionLogGuard` |
+| `merge-policy.js` | 规格表 B/C：单元状态 → `overlay / hold / protect / passthrough` | `policyFor(unit, direction)` |
+| `plan.js` | **唯一策略**：快照 → 计划 | `buildPlan(snapshot, direction)` |
+| `ignore.js` | 忽略规则模型与匹配（会话 / 工作区 / 文件规则） | `matchIgnore`、`parseIgnoreRules` |
+| `decisions.js` | 已记住裁决的语义：何时记住、何时失效 | `decisionKey`、`isDeleteReason`、`rememberChoice` |
+| `paths.js` | slug、主目录前缀重映射、工作区路径解析优先级 | `sessionSlugFromCwd`、`remapHomePrefix`、`resolveWorkspacePath` |
+
+**纯度的含义**：`plan.js` 拿到的是一个已经读好的 `RepoSnapshot`（含三棵树、文件状态、忽略集、
+待裁决集、已记裁决），返回一个 `SyncPlan`。它不知道 git 怎么调、文件在哪、远端叫什么。
+
+## 4. 核心数据形状
+
+```js
+RepoSnapshot = {
+  repo: 'main' | 'ws:<workspaceId>',
+  branch, base, localHead, remoteHead,
+  treeB, treeL, treeR,          // Map<path, {sha, mode}>
+  ignore:   Set<path>,          // 本机忽略（含未裁决保护）
+  pending:  Set<path>,          // 已有未裁决冲突
+  decisions: Map<'repo:path', 'delete'|'keep'>,   // 已记住的删除类裁决
+}
+
+Unit = { path, kind, state, base, ours, theirs }   // kind ∈ session-log|cache|text|binary
+
+SyncPlan = {
+  units:        Unit[],
+  overlays:     [{ unit, content, mode }],   // 要写进交付树 / 工作树的版本（content=null 表示删除）
+  holds:        [{ unit, reason }],          // 停手等裁决
+  protects:     [path],                      // 合并后必须恢复本机版本
+  contentMerges:[{ unit, content }],         // A4：纯追加拼接结果
+  caches:       [path],                      // 派生缓存取本机（唯一自动裁决例外）
+  passthrough:  [path],                      // 交给 git 自己处理
+}
+```
+
+三个方向都消费同一个计划：
+
+- **push**：`overlays` → 临时 `GIT_INDEX_FILE` → `write-tree` → `commit-tree -p <remoteHead> -p <localHead>`；
+- **pull**：先 merge，再 `contentMerges` 写回、`caches`/`protects` 恢复、`holds` 留档登记；
+- **裁决**：把选择注入 `snapshot.decisions`，**重跑 `buildPlan`**，再按方向执行。
+
+## 5. ports
+
+| 端口 | 谁实现 | 用途 |
+| --- | --- | --- |
+| `git-port` | `adapters/git-cli` | 所有 git/gh 调用、临时索引、错误翻译 |
+| `fs-port` | `adapters/fs-node` | 读/写/原子写/列目录/stat |
+| `zstd-port` | `adapters/zstd-node` | zstd 分帧与编解码 |
+| `stores-port` | `adapters/stores-file` | `chat-sync.json`、`.chat-sync/ignore.json`、`pending/<id>/`、备份目录 |
+| `host-port` | `adapters/host-dsh` | DSH 磁盘布局：`sessions/`、`storages/workspace.json`、`session_projcache/`、`workspace-repos/` |
+| `reporter-port` | `adapters/reporter`（由重构前的 progress 模块迁移） | 过程日志与单次运行状态 |
+
+端口是 `ports/*.js` 里的 JSDoc typedef + 一个返回该形状的工厂约定，不是类。
+
+## 6. 不变量归属
+
+| 不变量 | 所有者 |
+| --- | --- |
+| 会话日志只增不减 | `domain/session-guard.js`（唯一实现；app 层只调用） |
+| push 不碰本机工作树 / HEAD / 真实 index | `app/delivery-commit.js`（只用临时索引）+ 该文件的单测 |
+| 交付提交双父 | `app/delivery-commit.js` |
+| main 立即可信、本机只落后 | `domain/plan.js` + `app/pull-main.js`（快进前预检） |
+| 删除不自动传播 | `domain/merge-policy.js`（A9/A11/A12/A13 → hold） |
+| 忽略是本机专属 | `adapters/stores-file`（写 `<HOME>/.chat-sync/ignore.json`，永不入交付树） |
+
+## 7. 不可变更面（改了就与已有远端数据/宿主装配不兼容）
+
+1. 磁盘布局与分支命名：`main`、`ws/<id>`、`.chat-sync/`、`workspace-repos/<id>.git`、`sessions/<slug>/<id>/session*.jsonl[.zstd]`。
+2. Cordis 契约：`index.js` 的 `export { name, inject, apply }`、`cordis.patch.yml`、`package.json` 的 `dsh.bundle` / `dsh.client` / `exports`。
+3. HTTP 路径与载荷形状：`/chat-sync/api/*` 与客户端共享，属对外契约。
+4. 规格表 A/B/C 的语义（13 种状态与对应行为）。
+5. 零构建可加载性：profile 用 `link:` 指源码，服务端不得引入需要编译的步骤。
+   客户端允许用 esbuild 从 `src/interfaces/client/**` 打成 `client.js`（宿主按单个浏览器文件加载）。
+
+## 8. 测试分层
+
+| 层 | 位置 | 依赖 | 验证什么 |
+| --- | --- | --- | --- |
+| 单测 | `tests/unit/` | 无 | domain 纯函数、依赖方向、端口契约 |
+| 契约 | `tests/contract/` | 无 | HTTP 载荷形状、入口导出 |
+| 集成 | `tests/integration/` | 真实临时 git + 裸仓库 | 双机 push/pull、工作区、忽略、裁决、防护回归 |
+| 渲染 | `tests/client/` | 假 React + 假 fetch | 槽位注册、交互发出的请求、文案与 class |
