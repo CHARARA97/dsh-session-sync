@@ -31,8 +31,8 @@ export function createAlign({ git, stores, repoSetup }) {
 
     const local = await gitFor(['rev-parse', '--verify', 'HEAD']);
     const remote = await gitFor(['rev-parse', '--verify', ref]);
-    if (!ok(remote)) return { ok: false, error: '远端还没有可对齐的分支。' };
-    if (!ok(local)) return { ok: false, error: '本机还没有任何提交。' };
+    if (!ok(remote)) return { ok: false, error: '远端尚无可用分支。' };
+    if (!ok(local)) return { ok: false, error: '本机尚无提交。' };
     if (String(local.out).trim() === String(remote.out).trim()) return { ok: true, outcome: 'upToDate' };
 
     // 远端已经是本机的祖先 → 本机包含远端全部内容（领先的那些是本机自己已交付的记录）

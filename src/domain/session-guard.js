@@ -133,7 +133,7 @@ export function verifyAfterWrite(before, after, zstd = null) {
 export function previewRepair(buf, zstd = null) {
   const decoded = decodeSessionLog(buf, zstd);
   if (!decoded) {
-    return { ok: false, error: '这份日志无法解析（不是有效的会话日志），截断修复不适用 —— 请从备份或远端恢复。' };
+    return { ok: false, error: '该日志无法解析，不是有效的会话日志，截断修复不适用。请从备份或远端恢复。' };
   }
   const v = validateSessionLog(decoded);
   if (v.ok) return { ok: true, alreadyValid: true, totalRows: v.rowCount };
@@ -168,7 +168,7 @@ export function previewRepair(buf, zstd = null) {
 export function applyRepair(buf, zstd = null) {
   const decoded = decodeSessionLog(buf, zstd);
   if (!decoded) {
-    return { ok: false, error: '这份日志无法解析（不是有效的会话日志），截断修复不适用。' };
+    return { ok: false, error: '该日志无法解析，不是有效的会话日志，截断修复不适用。' };
   }
   const v = validateSessionLog(decoded);
   // 本来就合法：原样返回（逐字节不变），不做无谓的重编码。

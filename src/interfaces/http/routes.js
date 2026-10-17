@@ -90,7 +90,7 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
     }
     if (body.branch !== undefined) {
       const v = String(body.branch || '').trim();
-      if (!v) throw new Error('分支名不能为空。');
+      if (!v) throw new Error('分支名不可为空。');
       const check = await services.git(['check-ref-format', '--branch', v], { timeoutMs: 20000 });
       if (!services.ok(check)) throw new Error('分支名不合法，例如 main。');
       patch.branch = v;
@@ -325,8 +325,8 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
         sessionId: c.sessionId || null,
         local: localBuf ? sessionPreview(localBuf, zstd) : { ok: false, reason: MESSAGES.NO_SUCH_FILE },
         remote: c.theirsDeleted
-          ? { ok: false, reason: '远端删除了这个会话' }
-          : (theirsBuf ? sessionPreview(theirsBuf, zstd) : { ok: false, reason: '没有留下远端版本' }),
+          ? { ok: false, reason: '远端已删除该会话' }
+          : (theirsBuf ? sessionPreview(theirsBuf, zstd) : { ok: false, reason: '未留存远端版本' }),
       });
       return;
     }

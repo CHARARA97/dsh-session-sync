@@ -47,7 +47,7 @@ const TOOL_PARAMETERS = {
   },
   decisions: {
     type: 'array',
-    description: 'action=resolve 的裁决列表。choice=local（保留本机）/ remote（采用远端）/ both（两边都留）；'
+    description: 'action=resolve 的裁决列表。choice=local（保留本机）/ remote（采用远端）/ both（两版均保留）；'
       + '删除类冲突用 delete / keep，具体含义随原因而异。',
     items: {
       type: 'object',
@@ -71,7 +71,7 @@ export function createChatSyncTool({ services, home }) {
     if (action === 'status') {
       const s = await services.status();
       return [
-        `本地仓库：${s.repo?.exists ? '已初始化' : '未初始化'}；HEAD ${s.repo?.head || '（无）'}；未提交 ${s.repo?.dirty ?? 0} 项`,
+        `本机仓库：${s.repo?.exists ? '已初始化' : '未初始化'}；HEAD ${s.repo?.head || '（无）'}；未提交 ${s.repo?.dirty ?? 0} 项`,
         `远端：${s.remote || '（未配置）'}（分支 ${s.branch}）`,
         s.repo?.remoteHead
           ? `相对远端：领先 ${s.repo.ahead} 个提交，落后 ${s.repo.behind} 个提交`
@@ -120,15 +120,15 @@ export function createChatSyncTool({ services, home }) {
       if (!args.path) return '需要 path：会话日志相对 <DSH_HOME> 的路径。';
       const p = await services.previewSessionRepair(String(args.path));
       if (!p.ok) return `无法修复：${p.error}`;
-      if (p.alreadyValid) return '这份会话日志本来就是合法的，不需要修复。';
+      if (p.alreadyValid) return '该会话日志本身合法，无需修复。';
       const fp = p.firstProblem || {};
       if (args.confirm !== true) {
         return [
           `预览（未改动）：共 ${p.totalRows} 行；可保留 ${p.keepRows} 行，将丢弃 ${p.dropRows} 行。`,
           `第一处问题：第 ${fp.line} 行 ${fp.reason}（期望 seq ${fp.expected}，实际 ${fp.got}）。`,
           `丢弃的内容类型：${(p.droppedTypes || []).join('、') || '(未知)'}。`,
-          '截断是唯一安全的修法（不触碰 seq 编号，因此不会让事件引用错位），代价是对话会在某处提前结束。',
-          '确认要执行时带 confirm=true 再调用一次。',
+          '截断为唯一安全的修复方式：不触碰 seq 编号，事件引用不会错位；代价为对话将在某处提前结束。',
+          '确认执行时请带 confirm=true 再次调用。',
         ].join('\n');
       }
       const r = await services.repairSessionLog(String(args.path));
@@ -163,7 +163,7 @@ export function createChatSyncTool({ services, home }) {
         `冲突：${c.path}（${c.reason}）`,
         `本机版本：${c.repo === 'main' ? path.join(home, c.path) : c.path}`,
         `远端版本：${c.theirsCopy ? path.join(pending.dir, c.theirsCopy) : '（未留存）'}`,
-        '用 action=resolve 选择 local（保留本机）/ remote（采用远端）/ both（两边都留）。',
+        '用 action=resolve 选择 local（保留本机）/ remote（采用远端）/ both（两版均保留）。',
       ].join('\n');
     }
 

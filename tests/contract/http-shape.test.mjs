@@ -85,12 +85,12 @@ await step('/units 的「没有基线」说明由宿主端下发中文，客户�
   const call = mount(baseServices({
     unitStates: async () => ({
       ok: false, unrelated: false, units: [], total: 0,
-      reason: 'no-remote', reasonLabel: '远端还没有可用的分支',
+      reason: 'no-remote', reasonLabel: '远端尚无可用分支',
     }),
   }));
   const body = await call('units');
   assert.equal(body.reason, 'no-remote');
-  assert.equal(body.reasonLabel, '远端还没有可用的分支', 'reasonLabel 必须随载荷下发');
+  assert.equal(body.reasonLabel, '远端尚无可用分支', 'reasonLabel 必须随载荷下发');
 });
 
 await step('/units 抛错时：200 + ok:false + error，而不是把异常抛给 HTTP 层', async () => {

@@ -148,7 +148,7 @@ await step('holdReasonText：全部原因都有非空中文说明，未知原因
   assert.equal(holdReasonText('unknown-thing'), 'unknown-thing');
   assert.equal(holdReasonText('divergent-session-history'), '会话双方均有新增内容，序列号冲突，无法安全拼接');
   assert.equal(holdReasonText('corrupt-session-log'),
-    '会话日志已损坏（seq 不连续或重复），不会上传，以免把损坏同步到别的机器');
+    '会话日志已损坏（seq 不连续或重复），不会上传，以免将损坏同步至其他机器');
 });
 
 await step('DELETE_REASONS 是 HOLD_REASONS 的子集且恰好 4 条', () => {

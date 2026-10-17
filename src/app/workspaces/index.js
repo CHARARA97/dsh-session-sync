@@ -97,7 +97,7 @@ export function createWorkspaceSync({
       progress.warn('snapshot', `${kindLabel} 本机改动无法提交为快照：${clip(cm.err || cm.out)}`);
       return false;
     }
-    progress.info('snapshot', `${kindLabel} 已将本机 ${count} 项改动提交为本地快照（仅本地提交，不上传）。`);
+    progress.info('snapshot', `${kindLabel} 已将本机 ${count} 项改动提交为本机快照（仅本机提交，不上传）。`);
     return true;
   }
 

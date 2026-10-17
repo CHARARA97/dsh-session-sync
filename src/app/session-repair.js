@@ -101,8 +101,8 @@ export function createSessionRepair({ git, fs, stores, home, zstd, progressFacto
     if (pv.keepRows < 2) {
       return {
         ok: false,
-        error: '首个事件就损坏（第 2 行），截断后只剩表头、不再是合法日志 —— '
-          + '截断无法修复这份日志，请从备份或远端恢复。磁盘未做任何改动。',
+        error: '首个事件即损坏（第 2 行），截断后仅余表头，不构成合法日志。'
+          + '截断无法修复此文件，请从备份或远端恢复。磁盘未做改动。',
       };
     }
 

@@ -145,7 +145,7 @@ export function createWorkspaceMirror({ git, fs, stores, host, home, ignoreRules
       // 都会照常被同步进远端。曾经因为一个引用了未定义标识符的 bug 被这个 catch 吞掉，
       // 直到集成测试发现「嵌套仓库被同步了」才暴露出来。
       log('warn', `工作区「${realPath}」的忽略规则写入失败（${String(e?.message || e)}）：`
-        + '本次同步可能把嵌套 git 仓库或本应忽略的文件带上远端。');
+        + '本次同步可能将嵌套 git 仓库或本应忽略的文件一并上传至远端。');
     }
 
     return { ok: true, gitdir, branch, nested };
@@ -218,8 +218,8 @@ export function createWorkspaceMirror({ git, fs, stores, host, home, ignoreRules
     if (!todo.length) return;
     const shown = todo.slice(0, 3).join('、');
     progress.info('ws', `工作区「${label}」里有 ${todo.length} 个独立的 git 仓库（${shown}${todo.length > 3 ? '…' : ''}）：`
-      + '它们的内容不随本工作区同步。想让源码也同步就把那个目录在 DSH 里作为工作区打开；'
-      + '确定不需要同步的话，把路径写进 chat-sync.json 的 workspaceExtraIgnore，这里就不再提示。');
+      + '它们的内容不随本工作区同步。如需同步该目录的源码，请在 DSH 中将其作为独立工作区打开；'
+      + '如无需同步，可将路径写入 chat-sync.json 的 workspaceExtraIgnore，此后不再提示。');
   }
 
   return {

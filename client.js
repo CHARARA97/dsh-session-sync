@@ -513,10 +513,10 @@ function operationOk(result) {
  * 会显示给用户（「条目状态」表的空态说明），所以文案在这里。
  */
 const REPO_STATES = Object.freeze({
-  'no-remote': { code: 'RS-01', label: '远端还没有可用的分支' },
-  'no-local': { code: 'RS-02', label: '本机还没有任何提交' },
-  unrelated: { code: 'RS-03', label: '本机与远端没有共同历史' },
-  empty: { code: 'RS-04', label: '本次范围内没有改动' },
+  'no-remote': { code: 'RS-01', label: '远端尚无可用分支' },
+  'no-local': { code: 'RS-02', label: '本机尚无提交' },
+  unrelated: { code: 'RS-03', label: '本机与远端无共同历史' },
+  empty: { code: 'RS-04', label: '本次范围内无改动' },
   uptodate: { code: 'RS-05', label: '本机与远端一致' },
 });
 
@@ -537,10 +537,10 @@ const SESSION_STATES = Object.freeze({
 
 /** 日志校验问题（修复预览里会显示这几句话） */
 const VALIDATION_PROBLEMS = Object.freeze({
-  empty: { code: 'VP-01', label: '日志为空或只剩表头' },
-  'missing-seq': { code: 'VP-02', label: '这一行缺少 seq' },
+  empty: { code: 'VP-01', label: '日志为空，或仅余表头' },
+  'missing-seq': { code: 'VP-02', label: '该行缺少 seq' },
   gap: { code: 'VP-03', label: 'seq 跳号' },
-  rewind: { code: 'VP-04', label: 'seq 倒退（重复了旧行）' },
+  rewind: { code: 'VP-04', label: 'seq 倒退（重复旧行）' },
   unreadable: { code: 'VP-05', label: '日志无法解析' },
 });
 
@@ -548,23 +548,23 @@ const VALIDATION_PROBLEMS = Object.freeze({
 const SESSION_WRITE_MODES = Object.freeze({
   same: { code: 'SW-01', label: '内容相同，无需写入' },
   write: { code: 'SW-02', label: '可以写入' },
-  'keep-disk': { code: 'SW-03', label: '磁盘上更新，保留磁盘版本' },
+  'keep-disk': { code: 'SW-03', label: '磁盘版本更新，保留磁盘版本' },
   conflict: { code: 'SW-04', label: '无法安全拼接' },
 });
 
 /** 严格的"纯追加"合并结果 */
 const MERGE_OUTCOMES = Object.freeze({
-  equal: { code: 'MO-01', label: '两边完全相同' },
+  equal: { code: 'MO-01', label: '两版完全相同' },
   ours: { code: 'MO-02', label: '本机是远端的超集' },
   theirs: { code: 'MO-03', label: '远端是本机的超集' },
-  divergent: { code: 'MO-04', label: '两边各自新增，无法拼接' },
+  divergent: { code: 'MO-04', label: '双方各自新增，无法拼接' },
   'header-mismatch': { code: 'MO-05', label: '表头不一致' },
   unreadable: { code: 'MO-06', label: '日志无法解析' },
 });
 
 /** 写后复核的拒绝原因 */
 const WRITE_VERIFY_RESULTS = Object.freeze({
-  shorter: { code: 'WV-01', label: '会比写入前更短' },
+  shorter: { code: 'WV-01', label: '将比写入前更短' },
   invalid: { code: 'WV-02', label: '写后不再合法' },
   unreadable: { code: 'WV-03', label: '写后无法解析' },
 });
@@ -611,26 +611,26 @@ const ALIGN_OUTCOMES = Object.freeze({
 
 /** 裁决过程中可能出现的错误（每处 push 都带代号，便于从界面文字直达产生点） */
 const RESOLVE_ERRORS = Object.freeze({
-  'no-side-impl': { code: 'RE-01', label: '这个情形在当前方向还没有实现' },
-  'import-session-failed': { code: 'RE-02', label: '无法把远端会话导入为新会话' },
-  'no-theirs-copy': { code: 'RE-03', label: '没有留存远端版本，无法「两边都留」' },
+  'no-side-impl': { code: 'RE-01', label: '该情形在当前方向尚未实现' },
+  'import-session-failed': { code: 'RE-02', label: '无法将远端会话导入为新会话' },
+  'no-theirs-copy': { code: 'RE-03', label: '没有留存远端版本，无法「两版均保留」' },
   'commit-failed': { code: 'RE-04', label: '提交裁决结果失败' },
   'resolve-failed': { code: 'RE-05', label: '裁决过程中出错' },
-  'deliverer-missing': { code: 'RE-06', label: '没有可用的交付器，无法把「本机优先」交付到远端' },
+  'deliverer-missing': { code: 'RE-06', label: '无可用交付器，无法将「本机优先」交付至远端' },
   'redeliver-failed': { code: 'RE-07', label: '重新交付失败' },
   'still-held': { code: 'RE-08', label: '重新交付时仍有单元无法自动处理' },
   'workspace-missing': { code: 'RE-09', label: '工作区已不在登记表中' },
-  'workspace-no-path': { code: 'RE-10', label: '工作区在本机没有可用路径' },
+  'workspace-no-path': { code: 'RE-10', label: '工作区在本机无可用路径' },
   'workspace-sync-missing': { code: 'RE-11', label: '工作区同步尚未接入' },
   'workspace-mirror-failed': { code: 'RE-12', label: '工作区影子仓库不可用' },
   'invalid-choice': { code: 'RE-13', label: '裁决与情形不匹配' },
-  'unknown-case': { code: 'RE-14', label: '冲突情形没有登记' },
+  'unknown-case': { code: 'RE-14', label: '冲突情形未登记' },
 });
 
 /** 裁决的结果 */
 const RESOLVE_OUTCOMES = Object.freeze({
   applied: { code: 'RV-01', label: '已按裁决处理' },
-  'needs-choice': { code: 'RV-02', label: '还没有选择任何一项' },
+  'needs-choice': { code: 'RV-02', label: '尚未选择任何一项' },
 });
 
 /* ================= 运行来源 ================= */
@@ -730,7 +730,7 @@ const { OUTCOME_FAMILIES } = __req("./domain/outcomes.js");
 const DECISIONS = Object.freeze({
   local: '保留本机',
   remote: '采用远端',
-  both: '两边都留',
+  both: '两版均保留',
   delete: '删除',
   keep: '保留',
 });
@@ -756,7 +756,7 @@ const EFFECTS = Object.freeze({
   KEEP_LOCAL: 'keep-local',
   /** 远端那一版成为结果（推送：交付树保留 main；取回：把 main 的版本写到本机） */
   TAKE_REMOTE: 'take-remote',
-  /** 两边都留：本机版本生效，同时把远端版本另存 */
+  /** 两版均保留：本机版本生效，同时把远端版本另存 */
   BOTH: 'both',
   /** 把本机的删除交付到远端（取回侧只记决定，删除留到下次推送） */
   PUSH_DELETE: 'push-delete',
@@ -773,7 +773,7 @@ const EFFECTS = Object.freeze({
 
 const EFFECT_VALUES = new Set(Object.values(EFFECTS));
 
-/** 内容类冲突的三个选项（含"两边都留"） */
+/** 内容类冲突的三个选项（含"两版均保留"） */
 const CONTENT_OPTIONS = Object.freeze([
   { value: 'local', label: DECISIONS.local, effect: EFFECTS.KEEP_LOCAL },
   { value: 'remote', label: DECISIONS.remote, effect: EFFECTS.TAKE_REMOTE },
@@ -808,7 +808,7 @@ const CONFLICT_CASES = Object.freeze({
     code: 'CC-02',
     family: 'content',
     label: '会话表头不一致',
-    logText: '会话表头不一致（cwd / agentPreset 等不同，两份历史不能混成一份）',
+    logText: '会话表头不一致（cwd / agentPreset 等不同，两份历史无法合并为一份）',
     options: CONTENT_OPTIONS,
   },
   unreadable: {
@@ -822,7 +822,7 @@ const CONFLICT_CASES = Object.freeze({
     code: 'CC-04',
     family: 'corrupt',
     label: '会话日志已损坏（seq 不连续或重复）',
-    logText: '会话日志已损坏（seq 不连续或重复），不会上传，以免把损坏同步到别的机器',
+    logText: '会话日志已损坏（seq 不连续或重复），不会上传，以免将损坏同步至其他机器',
     options: CONTENT_OPTIONS,
   },
   'text-overlap': {
@@ -851,7 +851,7 @@ const CONFLICT_CASES = Object.freeze({
     code: 'CC-08',
     family: 'content',
     label: '自动合并的结果不是合法 JSON',
-    logText: '文本三方合并的结果不是合法 JSON，已放弃这次自动合并',
+    logText: '文本三方合并的结果不是合法 JSON，已放弃本次自动合并',
     options: CONTENT_OPTIONS,
   },
   'merge-file-failed': {
@@ -870,7 +870,7 @@ const CONFLICT_CASES = Object.freeze({
     // 早期版本的待裁决记录没有 side 字段，靠这条推断，否则它会被送进取回侧。
     sideHint: 'delivery',
     label: '本机已删除，远端未修改',
-    logText: '本机已删除、远端未修改；删除不会自动传播',
+    logText: '本机已删除，远端未修改；删除不会自动传播',
     options: [
       deleteOption('delete', '同步删除到远端', EFFECTS.PUSH_DELETE),
       deleteOption('keep', '仅本机删除', EFFECTS.KEEP_AS_IS),
@@ -880,7 +880,7 @@ const CONFLICT_CASES = Object.freeze({
     code: 'CC-11',
     family: 'delete',
     label: '远端已删除，本机未修改',
-    logText: '远端已删除、本机未修改；删除不会自动生效',
+    logText: '远端已删除，本机未修改；删除不会自动生效',
     options: [
       deleteOption('delete', '本机同时删除', EFFECTS.ACCEPT_DELETE),
       deleteOption('keep', '本机保留', EFFECTS.KEEP_AS_IS),
@@ -890,7 +890,7 @@ const CONFLICT_CASES = Object.freeze({
     code: 'CC-12',
     family: 'delete',
     label: '本机已删除，远端已修改',
-    logText: '本机已删除、远端已修改',
+    logText: '本机已删除，远端已修改',
     options: [
       deleteOption('delete', '保留删除', EFFECTS.PUSH_DELETE),
       deleteOption('keep', '采用远端版本', EFFECTS.TAKE_REMOTE),
@@ -900,7 +900,7 @@ const CONFLICT_CASES = Object.freeze({
     code: 'CC-13',
     family: 'delete',
     label: '远端已删除，本机已修改',
-    logText: '远端已删除、本机已修改',
+    logText: '远端已删除，本机已修改',
     options: [
       deleteOption('delete', '接受删除', EFFECTS.ACCEPT_DELETE),
       deleteOption('keep', '保留本机版本', EFFECTS.KEEP_LOCAL),
@@ -1369,7 +1369,7 @@ function usePanelActions({ state, set }) {
   const createWsIgnore = useCallback(async (ws) => {
     const r = await jpost('workspace/ignore', { workspaceId: ws.id, create: true });
     if (!r || r.ok === false) { set('busyMsg', '创建忽略文件失败：' + ((r && r.error) || '未知错误')); return; }
-    set('wsIgnore', { workspaceId: ws.id, title: ws.title || ws.id, path: r.path, exists: true, content: r.content || '', msg: '已创建，编辑后保存即可。' });
+    set('wsIgnore', { workspaceId: ws.id, title: ws.title || ws.id, path: r.path, exists: true, content: r.content || '', msg: '已创建，编辑并保存后生效。' });
   }, [set]);
 
   const saveWsIgnore = useCallback(async () => {
@@ -1485,7 +1485,7 @@ function usePanelActions({ state, set }) {
       return;
     }
     if (r.alreadyValid) {
-      set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: null, msg: '这份日志本来就是合法的，不需要修复。' });
+      set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: null, msg: '该会话日志本身合法，无需修复。' });
       return;
     }
     set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: r, msg: '' });
@@ -1544,7 +1544,7 @@ function usePanelActions({ state, set }) {
     set('cfMsg', '');
     const chosen = state.pending.flatMap((p) => p.conflicts.filter((c) => state.decisions[c.id]));
     if (!chosen.length) {
-      set('cfMsg', '请先选择处理方式，或用下面的「全部设为…」一键选中某一项。');
+      set('cfMsg', '请先选择处理方式，或使用下方「全部设为…」批量选择。');
       return;
     }
     let applied = 0;
@@ -1557,7 +1557,7 @@ function usePanelActions({ state, set }) {
         set('cfMsg', (applied
           ? `已应用 ${applied} 项；后续提交失败：${(r && r.error) || '未知错误'}`
           : `裁决失败：${(r && r.error) || '未知错误'}`)
-          + '（未提交的选择仍保留在下面，可再次提交）');
+          + '（未提交的选择仍保留，可再次提交）');
         refreshStatus();
         refreshUnits();
         return;
@@ -1715,9 +1715,9 @@ function StatusCard({
     h('dl', { className: 'dcs-kv' },
       h('dt', null, '远端'), h('dd', { title: (status && status.remote) || '' }, (status && status.remote) || '（未配置，首次推送时自动创建私有仓库）'),
       h('dt', null, '分支'), h('dd', null, (status && status.branch) || 'main'),
-      h('dt', null, '本地'), h('dd', null, repo && repo.exists
+      h('dt', null, '本机'), h('dd', null, repo && repo.exists
         ? `${repo.head || '（无提交）'}${repo.remoteHead ? ` · 领先 ${repo.ahead} / 落后 ${repo.behind}` : ''} · 未提交 ${repo.dirty} 项`
-        : '本地仓库尚未初始化'),
+        : '本机仓库尚未初始化'),
       h('dt', null, '数据'), h('dd', null, `本机会话 ${(status && status.localSessionCount) || 0} · 远端会话 ${(status && status.remoteSessionCount) || 0} · 工作区 ${workspaces.length}`),
       h('dt', null, '环境'), h('dd', null, `${status && status.gitMissing ? '找不到 git' : 'git 正常'} · ${status && status.ghAvailable ? 'gh 已登录' : 'gh 不可用（跳过自动建仓与私有性校验）'}`),
       h('dt', null, '与远端'), h('dd', null, `领先 ${(repo && repo.ahead) || 0} / 落后 ${(repo && repo.behind) || 0}；本机只会落后、不会分叉，落后项包含本机此前交付的提交`),
@@ -2122,8 +2122,8 @@ function ConflictCard({ conflict, decisions, onDecide, onPreview, preview, repai
         h('div', { className: 'dcs-cf-h', title: conflict.path }, conflict.title || conflict.path),
         h('div', { className: 'dcs-t2' },
           `${conflict.repo === 'main' ? '主数据' : '工作区'}${code ? ` · ${code}` : ''} · ${reason} · ${conflict.path}`),
-        isDeleteReason(conflict.reason) ? h('div', { className: 'dcs-note' }, '删除类裁决的两种选择分别对应「删除」与「保持现状」，建议先查看两侧内容。') : null,
-        broken ? h('div', { className: 'dcs-note' }, '日志已损坏（seq 不连续或重复），DSH 会拒绝加载整个会话。修法是截断到最后一个合法的前缀 —— 保留的部分一定完好，代价是对话会在某处提前结束。') : null,
+        isDeleteReason(conflict.reason) ? h('div', { className: 'dcs-note' }, '删除类裁决的两种选项分别为「删除」与「保持现状」，建议先查看两侧内容。') : null,
+        broken ? h('div', { className: 'dcs-note' }, '日志已损坏（seq 不连续或重复），DSH 将拒绝加载整个会话。唯一安全的修复方式为截断至最后一个合法前缀：保留部分必然完好，代价为对话将在某处提前结束。') : null,
         broken ? h('div', { className: 'dcs-row', style: { marginTop: 8 } },
           h('button', { className: 'dcs-btn dcs-btn-primary', type: 'button', disabled: !!mine?.busy, onClick: () => onRepair(conflict) },
             mine?.preview ? '重新预览' : '预览修复')) : null,
@@ -2132,11 +2132,11 @@ function ConflictCard({ conflict, decisions, onDecide, onPreview, preview, repai
           h('br'),
           `丢弃的时间范围：${fmtTime(mine.preview.droppedFrom)} ~ ${fmtTime(mine.preview.droppedTo)}；类型：${(mine.preview.droppedTypes || []).join('、') || '(未知)'}`,
           h('br'),
-          '执行前会把原件备份到 <DSH_HOME>/.chat-sync/session-backup/，随时可以手工换回。') : null,
+          '执行前将原件备份至 <DSH_HOME>/.chat-sync/session-backup/，可随时手工恢复。') : null,
         mine?.preview ? h('div', { className: 'dcs-row', style: { marginTop: 6 } },
           h('button', { className: 'dcs-btn dcs-btn-danger', type: 'button', disabled: !!mine.busy, onClick: onRepairApply },
             mine.busy ? '正在截断…' : `确认截断（丢弃 ${mine.preview.dropRows} 行）`)) : null,
-        mine?.msg ? h('div', { className: mine.msg.startsWith('已修复') || mine.msg.includes('本来就是合法') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 6 } }, mine.msg) : null,
+        mine?.msg ? h('div', { className: mine.msg.startsWith('已修复') || mine.msg.includes('本身合法') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 6 } }, mine.msg) : null,
         h('div', { className: 'dcs-row', style: { marginTop: 8 } },
           h(Segmented, {
             value: choice || '',
@@ -2220,7 +2220,7 @@ function ConflictPanel({
       h('button', { className: 'dcs-btn dcs-btn-danger', type: 'button', disabled: running, onClick: onDiscard }, '放弃本次裁决记录')),
     cfMsg ? h('div', { className: cfMsg.startsWith('已应用') || cfMsg.startsWith('已把') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 8 } }, cfMsg) : null,
     h('div', { className: 'dcs-note', style: { marginTop: 8 } },
-      '「两边都留」：会话将把远端版本导入为新会话（不覆盖本机原会话）；其他文件另存为 <文件名>.remote-<时间>。'));
+      '「两版均保留」：会话将远端版本导入为新会话（不覆盖本机原会话），其他文件另存为 <文件名>.remote-<时间>。'));
 }
 
 exports.ConflictPanel = ConflictPanel;

@@ -90,7 +90,7 @@ export function createPull({ git, fs, stores, host, home, zstd, repoSetup, works
     };
     const store = stores.createPending();
 
-    progress.step('repo', '检查本地仓库与远端配置');
+    progress.step('repo', '检查本机仓库与远端配置');
     const repo = await repoSetup.ensureRepo(cfg);
     if (!repo.ok) { result.error = repo.error; return result; }
     if (!cfg.remote) {
@@ -161,7 +161,7 @@ export function createPull({ git, fs, stores, host, home, zstd, repoSetup, works
       });
       if (!snap.ok) return { ok: false, error: snap.error };
       if (snap.noRemote) return { ok: false, error: '远端尚无可用分支。' };
-      if (snap.noLocal) return { ok: false, error: '本地仓库尚未初始化，请先执行一次推送。' };
+      if (snap.noLocal) return { ok: false, error: '本机仓库尚未初始化，请先执行一次推送。' };
       const plan = await buildPlan(snap.snapshot, 'pull', {
         readBlob: (sha) => readBlob(gitFor, sha),
         readLocal: (rel) => fs.read(path.join(home, rel)),

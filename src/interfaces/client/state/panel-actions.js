@@ -108,7 +108,7 @@ export function usePanelActions({ state, set }) {
   const createWsIgnore = useCallback(async (ws) => {
     const r = await jpost('workspace/ignore', { workspaceId: ws.id, create: true });
     if (!r || r.ok === false) { set('busyMsg', '创建忽略文件失败：' + ((r && r.error) || '未知错误')); return; }
-    set('wsIgnore', { workspaceId: ws.id, title: ws.title || ws.id, path: r.path, exists: true, content: r.content || '', msg: '已创建，编辑后保存即可。' });
+    set('wsIgnore', { workspaceId: ws.id, title: ws.title || ws.id, path: r.path, exists: true, content: r.content || '', msg: '已创建，编辑并保存后生效。' });
   }, [set]);
 
   const saveWsIgnore = useCallback(async () => {
@@ -224,7 +224,7 @@ export function usePanelActions({ state, set }) {
       return;
     }
     if (r.alreadyValid) {
-      set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: null, msg: '这份日志本来就是合法的，不需要修复。' });
+      set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: null, msg: '该会话日志本身合法，无需修复。' });
       return;
     }
     set('repair', { rel: conflict.path, title: conflict.title || conflict.path, preview: r, msg: '' });
@@ -283,7 +283,7 @@ export function usePanelActions({ state, set }) {
     set('cfMsg', '');
     const chosen = state.pending.flatMap((p) => p.conflicts.filter((c) => state.decisions[c.id]));
     if (!chosen.length) {
-      set('cfMsg', '请先选择处理方式，或用下面的「全部设为…」一键选中某一项。');
+      set('cfMsg', '请先选择处理方式，或使用下方「全部设为…」批量选择。');
       return;
     }
     let applied = 0;
@@ -296,7 +296,7 @@ export function usePanelActions({ state, set }) {
         set('cfMsg', (applied
           ? `已应用 ${applied} 项；后续提交失败：${(r && r.error) || '未知错误'}`
           : `裁决失败：${(r && r.error) || '未知错误'}`)
-          + '（未提交的选择仍保留在下面，可再次提交）');
+          + '（未提交的选择仍保留，可再次提交）');
         refreshStatus();
         refreshUnits();
         return;

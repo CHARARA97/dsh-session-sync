@@ -381,7 +381,7 @@ async function main() {
     assert.ok(all.includes('https://github.com/alice/dsh-sync.git'), '远端地址没显示');
     assert.ok(all.includes('领先 0 / 落后 0'), '仓库状态没显示');
     assert.ok(all.includes('待裁决冲突'), '冲突卡没显示');
-    assert.ok(all.includes('保留本机') && all.includes('采用远端') && all.includes('两边都留'), '裁决选项缺项');
+    assert.ok(all.includes('保留本机') && all.includes('采用远端') && all.includes('两版均保留'), '裁决选项缺项');
   });
 
   await step('勾上工作区后：工作区列表带本机路径与来源说明', async () => {
@@ -475,7 +475,7 @@ async function main() {
     const rounds = await renderComponent(section, { fresh: true });
     const text = rounds.map((r) => r.text.join(' ')).join('\n');
     // 现有 fixtures 里的冲突原因是 divergent-session-history / text-overlap → 三选一
-    assert.ok(text.includes('保留本机') && text.includes('采用远端') && text.includes('两边都留'), '内容冲突应给三选一');
+    assert.ok(text.includes('保留本机') && text.includes('采用远端') && text.includes('两版均保留'), '内容冲突应给三选一');
     assert.ok(text.includes('会话双方均有新增内容，无法拼接'), '冲突原因应显示为正式说法');
   });
 
@@ -523,7 +523,7 @@ async function main() {
     // → local/remote/both 各 3 项，delete/keep 各 1 项
     assert.ok(text.includes('保留本机（3）'), `内容类计数不对：${text.slice(-420)}`);
     assert.ok(text.includes('采用远端（3）'), '内容类计数不对');
-    assert.ok(text.includes('两边都留（3）'), '内容类计数不对');
+    assert.ok(text.includes('两版均保留（3）'), '内容类计数不对');
     assert.ok(text.includes('删除（1）'), '删除类计数不对（应当只有 1 条支持）');
     assert.ok(text.includes('保留（1）'), '删除类计数不对');
 
@@ -554,8 +554,8 @@ async function main() {
     const rounds = await renderComponent(section, { fresh: true });
     const text = rounds.map((r) => r.text.join(' ')).join('\n');
     assert.ok(text.includes('会话日志已损坏'), '应当显示损坏原因');
-    assert.ok(text.includes('DSH 会拒绝加载整个会话'), '应当说明后果');
-    assert.ok(text.includes('截断到最后一个合法的前缀'), '应当说明修法');
+    assert.ok(text.includes('DSH 将拒绝加载整个会话'), '应当说明后果');
+    assert.ok(text.includes('截断至最后一个合法前缀'), '应当说明修法');
 
     const pvBtn = rounds.flatMap((r) => r.handlers).find((h) => h.onClick && h.label === '预览修复');
     assert.ok(pvBtn, '缺少「预览修复」按钮');

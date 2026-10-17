@@ -30,7 +30,7 @@ import { STATE_LABEL, NEEDS_DECISION_STATES, STATE_RANK } from './classify.js';
 export const DECISIONS = Object.freeze({
   local: '保留本机',
   remote: '采用远端',
-  both: '两边都留',
+  both: '两版均保留',
   delete: '删除',
   keep: '保留',
 });
@@ -56,7 +56,7 @@ export const EFFECTS = Object.freeze({
   KEEP_LOCAL: 'keep-local',
   /** 远端那一版成为结果（推送：交付树保留 main；取回：把 main 的版本写到本机） */
   TAKE_REMOTE: 'take-remote',
-  /** 两边都留：本机版本生效，同时把远端版本另存 */
+  /** 两版均保留：本机版本生效，同时把远端版本另存 */
   BOTH: 'both',
   /** 把本机的删除交付到远端（取回侧只记决定，删除留到下次推送） */
   PUSH_DELETE: 'push-delete',
@@ -73,7 +73,7 @@ export const EFFECTS = Object.freeze({
 
 const EFFECT_VALUES = new Set(Object.values(EFFECTS));
 
-/** 内容类冲突的三个选项（含"两边都留"） */
+/** 内容类冲突的三个选项（含"两版均保留"） */
 const CONTENT_OPTIONS = Object.freeze([
   { value: 'local', label: DECISIONS.local, effect: EFFECTS.KEEP_LOCAL },
   { value: 'remote', label: DECISIONS.remote, effect: EFFECTS.TAKE_REMOTE },
@@ -108,7 +108,7 @@ export const CONFLICT_CASES = Object.freeze({
     code: 'CC-02',
     family: 'content',
     label: '会话表头不一致',
-    logText: '会话表头不一致（cwd / agentPreset 等不同，两份历史不能混成一份）',
+    logText: '会话表头不一致（cwd / agentPreset 等不同，两份历史无法合并为一份）',
     options: CONTENT_OPTIONS,
   },
   unreadable: {
@@ -122,7 +122,7 @@ export const CONFLICT_CASES = Object.freeze({
     code: 'CC-04',
     family: 'corrupt',
     label: '会话日志已损坏（seq 不连续或重复）',
-    logText: '会话日志已损坏（seq 不连续或重复），不会上传，以免把损坏同步到别的机器',
+    logText: '会话日志已损坏（seq 不连续或重复），不会上传，以免将损坏同步至其他机器',
     options: CONTENT_OPTIONS,
   },
   'text-overlap': {
@@ -151,7 +151,7 @@ export const CONFLICT_CASES = Object.freeze({
     code: 'CC-08',
     family: 'content',
     label: '自动合并的结果不是合法 JSON',
-    logText: '文本三方合并的结果不是合法 JSON，已放弃这次自动合并',
+    logText: '文本三方合并的结果不是合法 JSON，已放弃本次自动合并',
     options: CONTENT_OPTIONS,
   },
   'merge-file-failed': {
@@ -170,7 +170,7 @@ export const CONFLICT_CASES = Object.freeze({
     // 早期版本的待裁决记录没有 side 字段，靠这条推断，否则它会被送进取回侧。
     sideHint: 'delivery',
     label: '本机已删除，远端未修改',
-    logText: '本机已删除、远端未修改；删除不会自动传播',
+    logText: '本机已删除，远端未修改；删除不会自动传播',
     options: [
       deleteOption('delete', '同步删除到远端', EFFECTS.PUSH_DELETE),
       deleteOption('keep', '仅本机删除', EFFECTS.KEEP_AS_IS),
@@ -180,7 +180,7 @@ export const CONFLICT_CASES = Object.freeze({
     code: 'CC-11',
     family: 'delete',
     label: '远端已删除，本机未修改',
-    logText: '远端已删除、本机未修改；删除不会自动生效',
+    logText: '远端已删除，本机未修改；删除不会自动生效',
     options: [
       deleteOption('delete', '本机同时删除', EFFECTS.ACCEPT_DELETE),
       deleteOption('keep', '本机保留', EFFECTS.KEEP_AS_IS),
@@ -190,7 +190,7 @@ export const CONFLICT_CASES = Object.freeze({
     code: 'CC-12',
     family: 'delete',
     label: '本机已删除，远端已修改',
-    logText: '本机已删除、远端已修改',
+    logText: '本机已删除，远端已修改',
     options: [
       deleteOption('delete', '保留删除', EFFECTS.PUSH_DELETE),
       deleteOption('keep', '采用远端版本', EFFECTS.TAKE_REMOTE),
@@ -200,7 +200,7 @@ export const CONFLICT_CASES = Object.freeze({
     code: 'CC-13',
     family: 'delete',
     label: '远端已删除，本机已修改',
-    logText: '远端已删除、本机已修改',
+    logText: '远端已删除，本机已修改',
     options: [
       deleteOption('delete', '接受删除', EFFECTS.ACCEPT_DELETE),
       deleteOption('keep', '保留本机版本', EFFECTS.KEEP_LOCAL),

@@ -338,10 +338,10 @@ await step('preview：合法日志 alreadyValid；坏日志给出正确的 keepR
   // 非会话路径 / 不存在的文件：明确报错
   const notLog = await envR.repair.preview('storages/workspace.json');
   assert.equal(notLog.ok, false);
-  assert.equal(notLog.error, '这不是会话日志的路径。');
+  assert.equal(notLog.error, '该路径不是会话日志。');
   const missing = await envR.repair.preview(`sessions/${SLUG}/session-nope/session.v4.jsonl.zstd`);
   assert.equal(missing.ok, false);
-  assert.equal(missing.error, '本机没有这个文件。');
+  assert.equal(missing.error, '本机不存在该文件。');
 });
 
 await step('repair：截断后校验通过、原件逐字节备份、保留行的 seq 与原文完全一致', async () => {
@@ -395,7 +395,7 @@ await step('repair：首个事件就损坏时返回 ok:false，且磁盘文件�
 
   const r = await envR.repair.repair(rel);
   assert.equal(r.ok, false, '首个事件就损坏时截断救不回来，必须明确失败');
-  assert.match(String(r.error), /首个事件就损坏/, `错误文案应说明原因，实际：${r.error}`);
+  assert.match(String(r.error), /首个事件即损坏/, `错误文案应说明原因，实际：${r.error}`);
   assert.ok(!r.backup, '失败时不该留下备份');
   assert.equal(fsNative.readFileSync(abs).equals(before), true, '失败时磁盘文件必须一个字节都不动');
 });

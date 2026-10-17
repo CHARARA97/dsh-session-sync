@@ -16,7 +16,7 @@
  * 本层不直接 IO：读盘/写盘走 FsPort，git 走 GitPort。
  *
  * 文件分工（"该放哪里"一眼可见）：
- *   store.js          登记冲突与留档（含"两边都留"用到的落盘辅助）
+ *   store.js          登记冲突与留档（含"两版均保留"用到的落盘辅助）
  *   resolve.js        分派：按哪一侧、哪个仓库决定交给谁
  *   pull-side.js      取回侧：在 MERGE_HEAD 上按选择物化
  *   delivery-side.js  推送侧：翻译成 forced/decisions 后重跑交付

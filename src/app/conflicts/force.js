@@ -72,7 +72,7 @@ export function createForce({
       await git.run(['commit', '-m', `${cfg.commitMessage}: 强制交付前的本机快照 ${p} (${ts()})`, '--', p], { timeoutMs: 300000 });
     }
 
-    if (!deliverer) return { ok: false, error: '没有可用的交付器（deliverer），无法强制交付。', log: log.all() };
+    if (!deliverer) return { ok: false, error: '无可用交付器（deliverer），无法强制交付。', log: log.all() };
 
     const store = stores.createPending();
     const forced = new Map([[p, 'ours']]);

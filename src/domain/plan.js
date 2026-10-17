@@ -217,7 +217,7 @@ export async function planDelivery(snapshot, deps) {
       level: 'warn',
       stage: 'deliver',
       text: `${unit.path}：交付树里那一版比本机磁盘上的更旧，改用本机内容交付`
-        + '（否则会把本机已有的行回退给远端）。',
+        + '（否则将把本机已有事件回退至远端）。',
     });
   }
 

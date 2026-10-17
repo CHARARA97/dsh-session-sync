@@ -116,10 +116,10 @@ export function operationOk(result) {
  * 会显示给用户（「条目状态」表的空态说明），所以文案在这里。
  */
 export const REPO_STATES = Object.freeze({
-  'no-remote': { code: 'RS-01', label: '远端还没有可用的分支' },
-  'no-local': { code: 'RS-02', label: '本机还没有任何提交' },
-  unrelated: { code: 'RS-03', label: '本机与远端没有共同历史' },
-  empty: { code: 'RS-04', label: '本次范围内没有改动' },
+  'no-remote': { code: 'RS-01', label: '远端尚无可用分支' },
+  'no-local': { code: 'RS-02', label: '本机尚无提交' },
+  unrelated: { code: 'RS-03', label: '本机与远端无共同历史' },
+  empty: { code: 'RS-04', label: '本次范围内无改动' },
   uptodate: { code: 'RS-05', label: '本机与远端一致' },
 });
 
@@ -140,10 +140,10 @@ export const SESSION_STATES = Object.freeze({
 
 /** 日志校验问题（修复预览里会显示这几句话） */
 export const VALIDATION_PROBLEMS = Object.freeze({
-  empty: { code: 'VP-01', label: '日志为空或只剩表头' },
-  'missing-seq': { code: 'VP-02', label: '这一行缺少 seq' },
+  empty: { code: 'VP-01', label: '日志为空，或仅余表头' },
+  'missing-seq': { code: 'VP-02', label: '该行缺少 seq' },
   gap: { code: 'VP-03', label: 'seq 跳号' },
-  rewind: { code: 'VP-04', label: 'seq 倒退（重复了旧行）' },
+  rewind: { code: 'VP-04', label: 'seq 倒退（重复旧行）' },
   unreadable: { code: 'VP-05', label: '日志无法解析' },
 });
 
@@ -151,23 +151,23 @@ export const VALIDATION_PROBLEMS = Object.freeze({
 export const SESSION_WRITE_MODES = Object.freeze({
   same: { code: 'SW-01', label: '内容相同，无需写入' },
   write: { code: 'SW-02', label: '可以写入' },
-  'keep-disk': { code: 'SW-03', label: '磁盘上更新，保留磁盘版本' },
+  'keep-disk': { code: 'SW-03', label: '磁盘版本更新，保留磁盘版本' },
   conflict: { code: 'SW-04', label: '无法安全拼接' },
 });
 
 /** 严格的"纯追加"合并结果 */
 export const MERGE_OUTCOMES = Object.freeze({
-  equal: { code: 'MO-01', label: '两边完全相同' },
+  equal: { code: 'MO-01', label: '两版完全相同' },
   ours: { code: 'MO-02', label: '本机是远端的超集' },
   theirs: { code: 'MO-03', label: '远端是本机的超集' },
-  divergent: { code: 'MO-04', label: '两边各自新增，无法拼接' },
+  divergent: { code: 'MO-04', label: '双方各自新增，无法拼接' },
   'header-mismatch': { code: 'MO-05', label: '表头不一致' },
   unreadable: { code: 'MO-06', label: '日志无法解析' },
 });
 
 /** 写后复核的拒绝原因 */
 export const WRITE_VERIFY_RESULTS = Object.freeze({
-  shorter: { code: 'WV-01', label: '会比写入前更短' },
+  shorter: { code: 'WV-01', label: '将比写入前更短' },
   invalid: { code: 'WV-02', label: '写后不再合法' },
   unreadable: { code: 'WV-03', label: '写后无法解析' },
 });
@@ -214,26 +214,26 @@ export const ALIGN_OUTCOMES = Object.freeze({
 
 /** 裁决过程中可能出现的错误（每处 push 都带代号，便于从界面文字直达产生点） */
 export const RESOLVE_ERRORS = Object.freeze({
-  'no-side-impl': { code: 'RE-01', label: '这个情形在当前方向还没有实现' },
-  'import-session-failed': { code: 'RE-02', label: '无法把远端会话导入为新会话' },
-  'no-theirs-copy': { code: 'RE-03', label: '没有留存远端版本，无法「两边都留」' },
+  'no-side-impl': { code: 'RE-01', label: '该情形在当前方向尚未实现' },
+  'import-session-failed': { code: 'RE-02', label: '无法将远端会话导入为新会话' },
+  'no-theirs-copy': { code: 'RE-03', label: '没有留存远端版本，无法「两版均保留」' },
   'commit-failed': { code: 'RE-04', label: '提交裁决结果失败' },
   'resolve-failed': { code: 'RE-05', label: '裁决过程中出错' },
-  'deliverer-missing': { code: 'RE-06', label: '没有可用的交付器，无法把「本机优先」交付到远端' },
+  'deliverer-missing': { code: 'RE-06', label: '无可用交付器，无法将「本机优先」交付至远端' },
   'redeliver-failed': { code: 'RE-07', label: '重新交付失败' },
   'still-held': { code: 'RE-08', label: '重新交付时仍有单元无法自动处理' },
   'workspace-missing': { code: 'RE-09', label: '工作区已不在登记表中' },
-  'workspace-no-path': { code: 'RE-10', label: '工作区在本机没有可用路径' },
+  'workspace-no-path': { code: 'RE-10', label: '工作区在本机无可用路径' },
   'workspace-sync-missing': { code: 'RE-11', label: '工作区同步尚未接入' },
   'workspace-mirror-failed': { code: 'RE-12', label: '工作区影子仓库不可用' },
   'invalid-choice': { code: 'RE-13', label: '裁决与情形不匹配' },
-  'unknown-case': { code: 'RE-14', label: '冲突情形没有登记' },
+  'unknown-case': { code: 'RE-14', label: '冲突情形未登记' },
 });
 
 /** 裁决的结果 */
 export const RESOLVE_OUTCOMES = Object.freeze({
   applied: { code: 'RV-01', label: '已按裁决处理' },
-  'needs-choice': { code: 'RV-02', label: '还没有选择任何一项' },
+  'needs-choice': { code: 'RV-02', label: '尚未选择任何一项' },
 });
 
 /* ================= 运行来源 ================= */

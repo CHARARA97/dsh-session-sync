@@ -222,7 +222,7 @@ async function main() {
     assert.ok(sessionTexts(homeA, SX).includes('A 分叉 X'), 'A 本机的 X 保持原样');
   });
 
-  await step('待裁决的会话：本机文件不动，裁决「两边都留」后收敛', async () => {
+  await step('待裁决的会话：本机文件不动，裁决「两版均保留」后收敛', async () => {
     const pending = A.listPending();
     assert.equal(pending.length, 1);
     const c = pending[0].conflicts[0];

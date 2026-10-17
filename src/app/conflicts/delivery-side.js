@@ -123,7 +123,7 @@ export function createDeliverySide({
           log.info('resolve', `远端那一支已导入为新会话 ${newId}。`);
         } else {
           pushIssue(result, 'import-session-failed', { path: c.path });
-          log.error('resolve', `${c.path}: 无法导入远端会话，「两边都留」失败。`);
+          log.error('resolve', `${c.path}: 无法导入远端会话，「两版均保留」失败。`);
         }
         continue;
       }

@@ -8,7 +8,7 @@
  * 同一个 `id = repo:path` 在一轮里只登记一次：会话预合并与 git 合并可能先后
  * 发现同一件事，两条一模一样的冲突只会让人困惑。
  *
- * 外加三个只服务于「两边都留 / 采用远端」的落盘辅助
+ * 外加三个只服务于「两版均保留 / 采用远端」的落盘辅助
  * （`copyPendingFile` / `duplicateSessionToDisk` / `registerSessionInWorkspace`）——
  * 它们读写的就是这份留档与 DSH 的 sessions 目录，放在这里才不会让裁决侧
  * 各自再实现一份"复制成新会话"。
@@ -197,7 +197,7 @@ export function createConflictStore({
     return target;
   }
 
-  /** 「两边都留」产生的新会话要登记到原会话所属工作区，避免它显示成未分组 */
+  /** 「两版均保留」产生的新会话要登记到原会话所属工作区，避免它显示成未分组 */
   function registerSessionInWorkspace(oldSessionId, newSessionIdValue) {
     const file = path.join(home, 'storages', 'workspace.json');
     const text = fs.readText(file);

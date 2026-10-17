@@ -135,14 +135,14 @@ export function createPullSide({
             result.both.push({ id: c.id, newSessionId: newId, newPath: newRel });
           } else {
             pushIssue(result, 'import-session-failed', { path: rel });
-            log.error('resolve', `${rel}: 无法导入远端会话，「两边都留」失败。`);
+            log.error('resolve', `${rel}: 无法导入远端会话，「两版均保留」失败。`);
           }
         } else {
           if (mergeStarted) { await gitFn(['checkout', '--ours', '--', rel]); await gitFn(['add', '--', rel]); }
           // 没有留档远端版本就没法"另存一份"—— 明确报错，绝不让 path.join(null) 抛出来
           if (!c.theirsCopy) {
             pushIssue(result, 'no-theirs-copy', { path: rel, detail: '请改用其他裁决' });
-            log.error('resolve', `${rel}：没有留存远端版本，「两边都留」不可用。`);
+            log.error('resolve', `${rel}：没有留存远端版本，「两版均保留」不可用。`);
             continue;
           }
           const copyRel = rel + `.remote-${ts()}`;

@@ -15,9 +15,9 @@ export function StatusCard({
     h('dl', { className: 'dcs-kv' },
       h('dt', null, '远端'), h('dd', { title: (status && status.remote) || '' }, (status && status.remote) || '（未配置，首次推送时自动创建私有仓库）'),
       h('dt', null, '分支'), h('dd', null, (status && status.branch) || 'main'),
-      h('dt', null, '本地'), h('dd', null, repo && repo.exists
+      h('dt', null, '本机'), h('dd', null, repo && repo.exists
         ? `${repo.head || '（无提交）'}${repo.remoteHead ? ` · 领先 ${repo.ahead} / 落后 ${repo.behind}` : ''} · 未提交 ${repo.dirty} 项`
-        : '本地仓库尚未初始化'),
+        : '本机仓库尚未初始化'),
       h('dt', null, '数据'), h('dd', null, `本机会话 ${(status && status.localSessionCount) || 0} · 远端会话 ${(status && status.remoteSessionCount) || 0} · 工作区 ${workspaces.length}`),
       h('dt', null, '环境'), h('dd', null, `${status && status.gitMissing ? '找不到 git' : 'git 正常'} · ${status && status.ghAvailable ? 'gh 已登录' : 'gh 不可用（跳过自动建仓与私有性校验）'}`),
       h('dt', null, '与远端'), h('dd', null, `领先 ${(repo && repo.ahead) || 0} / 落后 ${(repo && repo.behind) || 0}；本机只会落后、不会分叉，落后项包含本机此前交付的提交`),

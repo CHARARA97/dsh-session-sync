@@ -275,7 +275,7 @@ async function main() {
     globalThis.__pendingB = pullB.result.pendingId;
   });
 
-  await step('裁决「两边都留」：远端版本导入成新会话并登记进工作区', async () => {
+  await step('裁决「两版均保留」：远端版本导入成新会话并登记进工作区', async () => {
     const pendingId = globalThis.__pendingB;
     assert.ok(pendingId, '有待裁决记录');
     const pending = engineB.listPending().find((p) => p.id === pendingId);
@@ -304,7 +304,7 @@ async function main() {
       return pending;
     };
 
-    // 上一轮对 S1 选了「两边都留」并产生了真正的合并提交 → 这个裁决被记录了下来，
+    // 上一轮对 S1 选了「两版均保留」并产生了真正的合并提交 → 这个裁决被记录了下来，
     // 所以这次全量取回不该再为它报一次冲突（旧模型会因为分叉没被收束而反复报）。
     const pull0 = await engineB.execute({ direction: 'pull', scope: 'all', includeWorkspace: false, reason: 'test' });
     assert.equal(pull0.ok, true, `已裁决过的会话不该重复报冲突：${pull0.result?.error || ''}`);
@@ -320,7 +320,7 @@ async function main() {
     if (!pullA.ok) {
       const pa = engineA.listPending().find((p) => p.id === pullA.result.pendingId);
       assert.ok(pa.conflicts.some((x) => x.sessionId === S1), 'A 侧应看到 S1 分叉');
-      // A 那边选「两边都留」：远端（B 的决定）成为当前版本，A 自己那一支导入成新会话
+      // A 那边选「两版均保留」：远端（B 的决定）成为当前版本，A 自己那一支导入成新会话
       await decideAll(engineA, pullA, (x) => (x.sessionId === S1 ? 'both' : 'remote'));
     }
     assert.equal(engineA.listPending().length, 0, 'A 的待裁决记录已清空');
@@ -348,7 +348,7 @@ async function main() {
     assert.equal(engineB.listPending().length, 0, '待裁决记录已清空');
   });
 
-  await step('工作区分叉：冲突被记录、本机项目文件不被覆盖，裁决后可两边都留', async () => {
+  await step('工作区分叉：冲突被记录、本机项目文件不被覆盖，裁决后可两版均保留', async () => {
     fs.writeFileSync(path.join(PROJ_A, 'README.md'), 'A 改过的内容\n');
     const pushA = await engineA.execute({ direction: 'push', scope: 'all', includeWorkspace: true, reason: 'test' });
     assert.equal(pushA.ok, true, JSON.stringify(pushA.result?.error || pushA.error));
@@ -421,7 +421,7 @@ async function main() {
     // 不能沉默地排除：必须明确说出「这里有独立仓库、内容没被同步」并给出办法
     const lines = engineA.lastRun.progress.all().map((e) => e.text).join('\n');
     assert.ok(/独立的 git 仓库/.test(lines), `应当报告被排除的独立仓库，实际日志：${lines.slice(-300)}`);
-    assert.ok(/作为工作区打开/.test(lines), '应当告诉用户怎么把它们也纳入同步');
+    assert.ok(/作为独立工作区打开/.test(lines), '应当说明如何把它们也纳入同步');
     assert.ok(lines.includes('vendor/inner'), '报告里应当列出具体路径');
   });
 
@@ -664,9 +664,9 @@ async function main() {
     assert.equal((await engineA.previewSessionRepair('sessions/xx/nope/session.v4.jsonl.zstd')).ok, false);
   });
 
-  await step('删除类裁决不再掉进「两边都留」（曾经抛 path null 并报错两次）', async () => {
+  await step('删除类裁决不再掉进「两版均保留」（曾经抛 path null 并报错两次）', async () => {
     // 复盘真实事故：一条 delete-local 的**工作区**冲突，没有 side 字段、没有留存远端副本。
-    // 旧代码里它既不走 local 也不走 remote，于是掉进「两边都留」的 else，
+    // 旧代码里它既不走 local 也不走 remote，于是掉进「两版均保留」的 else，
     // 去 path.join(pending.dir, null) —— 直接抛 TypeError，报文里出现两次。
     const store = engineA.newPendingStore({ progress: new ProgressLog() });
     await engineA.recordConflict(store, {
@@ -694,7 +694,7 @@ async function main() {
     await engineA.resolveConflicts({ pendingId: saved3.id, decisions: [{ id: store3.conflicts[0].id, choice: 'keep' }] });
     assert.equal(engineA.unitDecision(`ws:${WS_A}:vendor/other2`)?.choice, 'keep', 'keep 裁决同样要被记住');
 
-    // 「两边都留」在缺少远端副本时也必须明确报错，而不是抛异常
+    // 「两版均保留」在缺少远端副本时也必须明确报错，而不是抛异常
     const store2 = engineA.newPendingStore({ progress: new ProgressLog() });
     await engineA.recordConflict(store2, {
       repo: `ws:${WS_A}`, relPath: 'vendor/other', kind: 'file', reason: 'text-overlap', side: 'pull',
@@ -702,7 +702,7 @@ async function main() {
     const saved2 = engineA.savePending(store2);
     const r2 = await engineA.resolveConflicts({ pendingId: saved2.id, decisions: [{ id: store2.conflicts[0].id, choice: 'both' }] });
     const msg2 = String(r2.error || '');
-    assert.ok(!/must be of type string/.test(msg2), `「两边都留」缺副本时不该抛类型错误：${msg2}`);
+    assert.ok(!/must be of type string/.test(msg2), `「两版均保留」缺副本时不该抛类型错误：${msg2}`);
     assert.ok(/没有留存远端版本/.test(msg2), `应当明确说明缺少远端副本，实际：${msg2}`);
   });
 

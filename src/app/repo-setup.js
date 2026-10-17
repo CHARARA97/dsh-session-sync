@@ -68,7 +68,7 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
       // 不阻断同步，但**必须说出来**：没有这条属性，git 可能在合并时对会话日志做行级合并，
       // 而 seq/turn/step 是格式自身的关系，混排出来的日志 DSH 直接打不开。
       log('warn', `写 .git/info/attributes 失败（${String(e?.message || e)}）：`
-        + '会话日志可能被 git 行级合并，建议手动加上 `sessions/**/session*.jsonl* -merge`。');
+        + '会话日志可能被 git 行级合并，建议手工添加 `sessions/**/session*.jsonl* -merge`。');
     }
 
     // .gitignore：不存在就生成；已存在（例如从旧插件迁移过来）只补上必须排除的条目，
@@ -91,7 +91,7 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
         // `profiles/*/package.json`（含本机绝对路径）。不阻断同步，但必须让用户知道
         // 这些东西这次可能会被提交上去。
         log('warn', `补写 .gitignore 失败（${String(e?.message || e)}）：`
-          + '机器本地文件（.credentials.yaml、profile 清单等）本次可能被提交，请手工确认 .gitignore。');
+          + '本机专属文件（.credentials.yaml、profile 清单等）本次可能被提交，请手工确认 .gitignore。');
       }
     }
 
@@ -102,7 +102,7 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
         await g(['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--', ...MACHINE_LOCAL_TRACKED]);
       }
     } catch (e) {
-      log('warn', `无法把机器本地文件移出 git 索引（${String(e?.message || e)}）：`
+      log('warn', `无法将本机专属文件移出 git 索引（${String(e?.message || e)}）：`
         + '它们这次可能仍会被提交（例如 .credentials.yaml、profile 清单）。');
     }
 
@@ -118,13 +118,13 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
       return { remote: null, error: '已关闭自动建仓（autoRepo=false），请先填写远端仓库地址。' };
     }
     if (bootstrapAt && Date.now() - bootstrapAt < 60000) {
-      return { remote: null, error: bootstrapError || '刚刚已尝试自动建仓，请稍后重试。' };
+      return { remote: null, error: bootstrapError || '近期已尝试自动建仓，请稍后重试。' };
     }
     bootstrapAt = Date.now();
     bootstrapError = null;
 
     if (!(await git.ghAvailable())) {
-      bootstrapError = '本机没有可用的 gh（GitHub CLI）。请安装并执行 gh auth login，或在设置里手工填写私有仓库地址。';
+      bootstrapError = '本机没有可用的 gh（GitHub CLI）。请安装并执行 gh auth login，或在设置中手工填写私有仓库地址。';
       return { remote: null, error: bootstrapError };
     }
 
@@ -221,7 +221,7 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
       progress.warn('snapshot', `${kindLabel} 本机改动无法提交为快照：${clip(cm.err || cm.out)}`);
       return false;
     }
-    progress.info('snapshot', `${kindLabel} 已将本机 ${count} 项改动提交为本地快照（仅本地提交，不上传）。`);
+    progress.info('snapshot', `${kindLabel} 已将本机 ${count} 项改动提交为本机快照（仅本机提交，不上传）。`);
     return true;
   }
 

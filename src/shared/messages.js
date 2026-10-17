@@ -20,7 +20,7 @@ export const MESSAGES = Object.freeze({
   /** HTTP 方法不对 */
   METHOD_NOT_ALLOWED: 'method not allowed',
   /** 本机没有 git */
-  GIT_MISSING: '本机没有找到 git，请先安装 Git 后重试。',
+  GIT_MISSING: '未找到 git，请安装 Git 后重试。',
   /** 找不到工作区登记项 */
   WORKSPACE_NOT_FOUND: '未找到该工作区。',
   /** 请求里缺 path */
@@ -28,15 +28,15 @@ export const MESSAGES = Object.freeze({
   /** 工作区在本机没有可用目录（登记路径不存在且无法重映射） */
   WORKSPACE_NO_PATH: '该工作区在本机无可用路径。',
   /** 会话日志修复：本机没有这份文件 */
-  NO_SUCH_FILE: '本机没有这个文件。',
+  NO_SUCH_FILE: '本机不存在该文件。',
   /** 会话日志修复：路径不是会话日志 */
-  NOT_SESSION_LOG: '这不是会话日志的路径。',
+  NOT_SESSION_LOG: '该路径不是会话日志。',
   /** 强制覆盖：mode 只能是 pull / push（两个变体已统一成这一句） */
   FORCE_MODE: 'mode 仅可为 pull（以远端覆盖本机）或 push（以本机覆盖远端）。',
   /** 请求体超过 2 MiB */
-  BODY_TOO_LARGE: '请求体过大',
+  BODY_TOO_LARGE: '请求体过大。',
   /** 请求体不是 JSON 对象 */
-  INVALID_BODY: '请求体必须是 JSON 对象',
+  INVALID_BODY: '请求体必须是 JSON 对象。',
   /** 裁决请求里缺 pendingId */
   MISSING_PENDING_ID: '缺少 pendingId。',
   /** 工作区路径请求里缺 workspaceId */
@@ -46,7 +46,7 @@ export const MESSAGES = Object.freeze({
   /** 冲突项 id 对不上 */
   CONFLICT_NOT_FOUND: '未找到该冲突项。',
   /** 一项都没选就点了应用 */
-  NO_CHOICE: '还没有选择任何一项的处理方式。',
+  NO_CHOICE: '尚未选择任何一项的处理方式。',
 });
 
 /** 便于测试遍历 */

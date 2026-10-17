@@ -77,7 +77,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3080/chat-sync/api/ses
    `update-index --cacheinfo` + `write-tree` + `commit-tree <tree> -p origin/main -p HEAD` + `git push <sha>:refs/heads/main`。
    **父提交必须是 (origin/main, 本地 HEAD) 双父**，否则"本机永不分叉"的保证失效。
 4. **main 立即可信；本机只可能落后。** 取回是纯快进或逐条保护合并。
-5. **真冲突停手等裁决；删除每次都问；"两边都留"** 把远端版本另存（会话→导入为新会话）。
+5. **真冲突停手等裁决；删除每次都问；"两版均保留"** 把远端版本另存（会话→导入为新会话）。
 6. 忽略/裁决存 `~/.dsh/.chat-sync/ignore.json`（**不同步**）。
 7. 会话日志格式：**多帧 zstd，一次追加一帧**。健康日志 = 帧数 == 行数。
 
@@ -145,7 +145,7 @@ DSH 遇到 `seq` 断点会拒绝加载（`released v2 row M has seq gap`）。�
 ### 4.8 同步垃圾
 
 - `sessions/**/*.bak-*`：历史遗留的备份文件被同步（main 上有一个 571 KB 的）。
-- `*.remote-<时间>`：`两边都留` 产生的一次性副本。
+- `*.remote-<时间>`：`两版均保留` 产生的一次性副本。
 - `build/`、`.cache/`、`.dshtmp/`、`students.backup/`：CMake 生成物与整份重复副本。
   `reports/.dsh-chat-sync-ignore` 与 `reports/students/.dsh-chat-sync-ignore` **目前只有模板注释、没有任何规则**。
 

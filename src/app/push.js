@@ -37,7 +37,7 @@ export function createPush({ git, fs, stores, host, home, deliverer, repoSetup, 
     };
     const store = stores.createPending();
 
-    progress.step('repo', '检查本地仓库与远端配置');
+    progress.step('repo', '检查本机仓库与远端配置');
     const repo = await repoSetup.ensureRepo(cfg);
     if (!repo.ok) { result.error = repo.error; return result; }
 
@@ -75,7 +75,7 @@ export function createPush({ git, fs, stores, host, home, deliverer, repoSetup, 
     else progress.info('scope', `范围：${scope.sessionIds.length} 个会话及工作区登记表`, { sessions: scope.sessionIds });
 
     // —— 1) 只暂存范围内的路径 ——
-    progress.step('stage', '暂存范围内的本地改动');
+    progress.step('stage', '暂存范围内的本机改动');
     let stagedPaths = [];
     if (scope.mode === 'all') {
       await git.run(['add', '-A'], { timeoutMs: 300000 });
@@ -111,7 +111,7 @@ export function createPush({ git, fs, stores, host, home, deliverer, repoSetup, 
       }
       const head = await git.run(['rev-parse', '--short', 'HEAD']);
       result.commits.push({ repo: 'main', sha: ok(head) ? String(head.out).trim() : null, message: msg });
-      progress.done('stage', `已提交本地快照 ${ok(head) ? String(head.out).trim() : ''}`);
+      progress.done('stage', `已提交本机快照 ${ok(head) ? String(head.out).trim() : ''}`);
     }
 
     // —— 2) 读取远端，构造交付提交并推送 ——

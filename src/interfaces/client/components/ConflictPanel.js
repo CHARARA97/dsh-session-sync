@@ -52,5 +52,5 @@ export function ConflictPanel({
       h('button', { className: 'dcs-btn dcs-btn-danger', type: 'button', disabled: running, onClick: onDiscard }, '放弃本次裁决记录')),
     cfMsg ? h('div', { className: cfMsg.startsWith('已应用') || cfMsg.startsWith('已把') ? 'dcs-ok' : 'dcs-err', style: { marginTop: 8 } }, cfMsg) : null,
     h('div', { className: 'dcs-note', style: { marginTop: 8 } },
-      '「两边都留」：会话将把远端版本导入为新会话（不覆盖本机原会话）；其他文件另存为 <文件名>.remote-<时间>。'));
+      '「两版均保留」：会话将远端版本导入为新会话（不覆盖本机原会话），其他文件另存为 <文件名>.remote-<时间>。'));
 }
