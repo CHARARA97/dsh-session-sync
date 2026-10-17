@@ -384,6 +384,11 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
 | 工作区失败提示"本机没有可用的目录" | `WE-01` 或中文文案 | `WORKSPACE_ERROR_KINDS` → 产生处 `workspaces/push.js` 的 `error: 'no-path'` |
 | 提示"已有同步任务进行中" | 搜 `MESSAGES.BUSY` | `shared/messages.js` 一处定义，11 个调用点引用 |
 | 摘要里工作区统计不对 | — | `app/summarize.js` 的 `tallyOutcomes`（唯一统计处） |
+| 「条目状态」表说"远端还没有可用的分支" | `RS-01` | `domain/outcomes.js` 的 `REPO_STATES` → 宿主端随 `/units` 下发 `reasonLabel` |
+| 会话列表上的"仅远端 / 与本机不同" | `SS-0x` | `SESSION_STATES` → 宿主端随 `sessions[].stateLabel` 下发 |
+| 修复预览里"第 7 行 seq 跳号" | `VP-03` | `VALIDATION_PROBLEMS` → `ConflictCard` 渲染宿主端给的文案 |
+| 裁决失败提示里的中文 | `RE-0x` | `RESOLVE_ERRORS` → `app/conflicts/issues.js` 的 `pushIssue` 调用点 |
+| 对齐结果 / 强制覆盖方向 | `AL-0x` / `FM-0x` | `ALIGN_OUTCOMES` / `FORCE_MODES` |
 | 冲突卡片上说"远端已删除，本机已修改" | 卡片副标题里的 `CC-13` | `src/domain/cases.js` 里那一条 → `options` / `effect` → 两侧唯一实现 |
 | 过程日志里"…停手等裁决（divergent-session-history）" | `CC-01` | 同上 |
 | 日志里"本机日志被改回更旧的版本" | `shorter`（`verifyAfterWrite`） | `domain/session-guard.js` 的 `verifyAfterWrite` |
@@ -461,3 +466,46 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
 留在出事的地方 —— 搬进登记表只会把上下文和代码拆开。日志里的过程叙事也不搬。
 
 守卫：`tests/unit/messages.test.mjs` 断言每条登记文案在 src 里**只出现一次**。
+
+## 14. 第三轮：把剩下的 5 处差距闭合
+
+第一轮管冲突情形，第二轮管工作区结果与横切文案。第二轮结束时还剩 5 处不一致，
+这一轮逐条收掉：
+
+| # | 差距 | 现在 |
+| --- | --- | --- |
+| 1 | 客户端自己映射 `no-remote` / `no-local` 与会话状态文案 | 宿主端随载荷下发 `reasonLabel` 与 `stateLabel`，客户端只渲染（`UnitTable` / `SessionList` 不再有映射；`conflict-options` 的 `STATE_LABEL` 删除） |
+| 2 | 只有冲突情形与工作区结果有 code + 中文，其它 7 族是裸字符串 | **17 个族、73 条**全部是 `{ 值: { code, label } }`；代号跨族全局唯一（`RS/SS/VP/SW/MO/WV/UK/WP/CM/SL/FM/AL/RV/RE/SR…`） |
+| 3 | 守卫只覆盖 `reason:` 与 `outcome:` | 新增：`mode:` 字面量必须属于某族、`pushIssue` 代号必须登记、客户端不得硬编码服务端状态中文、族内条目必须带 code/label、代号全局唯一 |
+| 4 | `align` / `force` / `resolve` 的结果状态是临时布尔 | `outcome: 'upToDate'\|'aligned'`（AL）、`FORCE_MODES`（FM）校验、`outcome: 'needs-choice'`（RV） |
+| 5 | `resolveConflicts` 的 `errors` 是自由文本 | `[{ code, reason, path, message }]`（`RE-01`…`RE-14`），`result.error` 由 `formatIssues` 渲染 |
+
+### 现在的追溯链路（完整）
+
+```
+界面上一句话 ──► 码（CC-xx / WS-xx / WE-xx / RE-xx / RS-xx / SS-xx / VP-xx / AL-xx）
+                     │
+                     ▼
+        src/domain/cases.js（冲突） 或 src/domain/outcomes.js（状态与结果）
+                     │  唯一一条登记：code / label / level / options / effect
+                     ▼
+        产生它的那一处（grep 这个码，通常 1 处）
+                     │
+                     ▼
+        消费它的那一处（服务端下发 label，客户端只渲染）
+```
+
+**判断"某段代码是不是又抄了一份分类学"**只有一条命令：
+
+```sh
+node tests/unit/cases.test.mjs && node tests/unit/outcomes.test.mjs && node tests/unit/messages.test.mjs
+```
+
+### 仍然有意保留的边界
+
+- **一次性、带上下文插值的说明**（"工作区「x」的忽略规则写入失败（原因）"）留在出事的地方。
+  搬进登记表会把上下文和代码拆开，反而更难读。
+- **网关类诊断**（认证失败 / 网络不可达 / 非私有仓库）在 `shared/git-errors.js` 与
+  `repo-setup.js` 各一处，带具体原因，未进 `MESSAGES` —— 它们是"这一句解释发生了什么"，
+  不是"一个状态码"。
+- **`A5` / `A10`** 保留标签但注明不可达：这是分类器的既有语义，不是漏登记。
