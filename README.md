@@ -334,13 +334,17 @@ npm run build                   # 只重建 client.js
 
 ### 发布
 
+完整流程（含 2FA、版本号语义、失败对照、回滚）见 [docs/RELEASE.md](docs/RELEASE.md)。
+最短路径：
+
 ```sh
-npm login            # 或提供 NPM_TOKEN
-npm publish          # prepublishOnly 会先跑一遍 npm test（含客户端重建）
+nvm use 22                   # Node >= 22.15（zstd）
+npm version patch            # 或 minor / major
+npm publish                  # prepublishOnly 会先跑 npm test（含客户端重建）
 ```
 
 `files` 是白名单：只发 `index.js`、`client.js`、`src/`、`locale/`、三个构建脚本、
-`cordis.patch.yml`、`icon.svg` 与三份文档。测试、对拍脚本、`docs/` 不进包。
+`cordis.patch.yml`、`icon.svg`、`docs/` 与文档。测试与对拍脚本不进包。
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### 行为等价性对拍（重构/大改后跑一次）
