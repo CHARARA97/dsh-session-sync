@@ -18,13 +18,6 @@ import {
   DECISIONS,
 } from '../../domain/cases.js';
 
-/**
- * 会话列表的四种状态文案。
- * 注意：这是"某个会话相对远端"的概览状态，与单元状态 A1..A13 **不是一回事**
- * （后者由宿主端算好、随 `unitStates` 下发，客户端不重算）。
- */
-export const STATE_LABEL = { same: '一致', differs: '与远端不同', 'remote-only': '仅远端', 'local-only': '仅本机' };
-
 /** 待裁决原因的界面文案（来自登记表；未知原因原样显示，绝不吞掉信息） */
 export const reasonLabel = caseLabel;
 

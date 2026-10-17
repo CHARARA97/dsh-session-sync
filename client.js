@@ -394,8 +394,291 @@ exports.STATE_LABEL = STATE_LABEL;
 exports.NEEDS_DECISION_STATES = NEEDS_DECISION_STATES;
 exports.STATE_RANK = STATE_RANK;
       },
+      "./domain/outcomes.js": (exports, module, __req) => {
+/**
+ * 状态与结果登记表 —— 同步域里"这是个什么状态 / 什么结果"的唯一目录。
+ *
+ * 为什么单独一个文件：`cases.js` 管的是**冲突情形**（一个冲突该怎么裁决），
+ * 这里管的是**状态与结果**（一次操作 / 一个文件 / 一次写入处于什么状态）。
+ * 两者都会显示给用户，都需要稳定代号便于溯源，但生命周期不同。
+ *
+ * 约定（由 tests/unit/outcomes.test.mjs 强制）：
+ *   1. 每个族都是 `{ 值: { code, label } }` 结构，**没有裸字符串族**；
+ *   2. 代号在本文件内唯一，形如 `<前缀>-NN`；
+ *   3. 凡是会显示给用户的状态，中文文案只在这里写一次 ——
+ *      服务端算好随载荷下发（`stateLabel` / `reasonLabel`），客户端只渲染不解释。
+ */
+
+/* ================= 通用查询 ================= */
+
+/** 取一条登记（未知返回 null） */
+function specOf(registry, key) {
+  return Object.prototype.hasOwnProperty.call(registry, String(key)) ? registry[String(key)] : null;
+}
+
+/** 中文文案；未知值原样返回（绝不吞掉信息） */
+function labelOf(registry, key) {
+  return specOf(registry, key)?.label ?? String(key ?? '');
+}
+
+/** 稳定代号；未知返回 null */
+function codeOf(registry, key) {
+  return specOf(registry, key)?.code ?? null;
+}
+
+/* ================= 一次操作的结果（工作区粒度） ================= */
+
+/**
+ * @typedef {object} OutcomeSpec
+ * @property {string} code    永久代号，日志与报障都用它
+ * @property {'ok'|'skip'|'warn'|'error'} [level]
+ * @property {string} label   给人看的一句话
+ */
+
+/** @type {Record<string, OutcomeSpec>} */
+const WORKSPACE_OUTCOMES = Object.freeze({
+  pushed: { code: 'WS-01', level: 'ok', label: '已推送' },
+  pulled: { code: 'WS-02', level: 'ok', label: '已取回' },
+  upToDate: { code: 'WS-03', level: 'ok', label: '已是最新' },
+  empty: { code: 'WS-04', level: 'ok', label: '没有可同步的改动' },
+  ignored: { code: 'WS-05', level: 'skip', label: '已忽略' },
+  skipped: { code: 'WS-06', level: 'skip', label: '已跳过' },
+  held: { code: 'WS-07', level: 'warn', label: '有待裁决冲突' },
+  error: { code: 'WS-08', level: 'error', label: '失败' },
+});
+
+const WORKSPACE_OUTCOME_VALUES = Object.freeze(Object.keys(WORKSPACE_OUTCOMES));
+
+function isKnownOutcome(outcome) {
+  return specOf(WORKSPACE_OUTCOMES, outcome) !== null;
+}
+
+function outcomeLabel(outcome) {
+  return labelOf(WORKSPACE_OUTCOMES, outcome);
+}
+
+function outcomeCode(outcome) {
+  return codeOf(WORKSPACE_OUTCOMES, outcome);
+}
+
+/** 这个结果算是成功、可忽略、需要人看一眼，还是失败 */
+function outcomeLevel(outcome) {
+  return specOf(WORKSPACE_OUTCOMES, outcome)?.level ?? 'error';
+}
+
+/**
+ * 工作区失败的**原因代号**（与 outcome 分开：那是"结果类别"，这是"为什么失败"）。
+ */
+const WORKSPACE_ERROR_KINDS = Object.freeze({
+  'no-path': { code: 'WE-01', label: '本机没有可用的目录' },
+  mkdir: { code: 'WE-02', label: '无法创建目录' },
+  conflict: { code: 'WE-03', label: '有冲突待裁决' },
+  merge: { code: 'WE-04', label: '合并失败' },
+});
+
+/** 失败原因 → 给人看的一句话；未登记的（通常是完整报错文本）原样返回 */
+function errorLabel(err) {
+  return labelOf(WORKSPACE_ERROR_KINDS, err);
+}
+
+/**
+ * 统计一组工作区结果。
+ * @param {Array<{outcome?:string, error?:string}>} list
+ */
+function tallyOutcomes(list = []) {
+  const tally = { total: list.length, ok: 0, skip: 0, warn: 0, error: 0, byOutcome: {}, failed: [] };
+  for (const item of list) {
+    // 未声明 outcome 但带 error 的，一律按失败算（防御：宁可多报失败，不可漏报）
+    const outcome = item?.outcome || (item?.error ? 'error' : 'upToDate');
+    const level = outcomeLevel(outcome);
+    tally[level] += 1;
+    tally.byOutcome[outcome] = (tally.byOutcome[outcome] || 0) + 1;
+    if (level === 'error') tally.failed.push(item);
+  }
+  return tally;
+}
+
+/** 一次操作（push / pull）的整体结果：主数据 + 工作区一起看。唯一判定处。 */
+function operationOk(result) {
+  if (!result) return false;
+  if (result.hardError) return false;
+  if (tallyOutcomes(result.workspaces || []).error) return false;
+  return !result.error;
+}
+
+/* ================= 仓库 / 历史状态 ================= */
+
+/**
+ * 仓库层面的状态（`readSnapshot` 与各用例的 early return）。
+ * 会显示给用户（「条目状态」表的空态说明），所以文案在这里。
+ */
+const REPO_STATES = Object.freeze({
+  'no-remote': { code: 'RS-01', label: '远端还没有可用的分支' },
+  'no-local': { code: 'RS-02', label: '本机还没有任何提交' },
+  unrelated: { code: 'RS-03', label: '本机与远端没有共同历史' },
+  empty: { code: 'RS-04', label: '本次范围内没有改动' },
+  uptodate: { code: 'RS-05', label: '本机与远端一致' },
+});
+
+/* ================= 会话概览状态 ================= */
+
+/**
+ * 「某个会话相对远端」的概览状态（`status().sessions[].state`）。
+ * 服务端随每个会话下发 `stateLabel`，客户端不再自己映射。
+ */
+const SESSION_STATES = Object.freeze({
+  same: { code: 'SS-01', label: '一致' },
+  differs: { code: 'SS-02', label: '与远端不同' },
+  'remote-only': { code: 'SS-03', label: '仅远端' },
+  'local-only': { code: 'SS-04', label: '仅本机' },
+});
+
+/* ================= 会话日志：校验 / 写入 / 合并 ================= */
+
+/** 日志校验问题（修复预览里会显示这几句话） */
+const VALIDATION_PROBLEMS = Object.freeze({
+  empty: { code: 'VP-01', label: '日志为空或只剩表头' },
+  'missing-seq': { code: 'VP-02', label: '这一行缺少 seq' },
+  gap: { code: 'VP-03', label: 'seq 跳号' },
+  rewind: { code: 'VP-04', label: 'seq 倒退（重复了旧行）' },
+  unreadable: { code: 'VP-05', label: '日志无法解析' },
+});
+
+/** 写前分类 / 写后复核的结果 */
+const SESSION_WRITE_MODES = Object.freeze({
+  same: { code: 'SW-01', label: '内容相同，无需写入' },
+  write: { code: 'SW-02', label: '可以写入' },
+  'keep-disk': { code: 'SW-03', label: '磁盘上更新，保留磁盘版本' },
+  conflict: { code: 'SW-04', label: '无法安全拼接' },
+});
+
+/** 严格的"纯追加"合并结果 */
+const MERGE_OUTCOMES = Object.freeze({
+  equal: { code: 'MO-01', label: '两边完全相同' },
+  ours: { code: 'MO-02', label: '本机是远端的超集' },
+  theirs: { code: 'MO-03', label: '远端是本机的超集' },
+  divergent: { code: 'MO-04', label: '两边各自新增，无法拼接' },
+  'header-mismatch': { code: 'MO-05', label: '表头不一致' },
+  unreadable: { code: 'MO-06', label: '日志无法解析' },
+});
+
+/** 写后复核的拒绝原因 */
+const WRITE_VERIFY_RESULTS = Object.freeze({
+  shorter: { code: 'WV-01', label: '会比写入前更短' },
+  invalid: { code: 'WV-02', label: '写后不再合法' },
+  unreadable: { code: 'WV-03', label: '写后无法解析' },
+});
+
+/* ================= 其它：单元类型 / 取回方式 / 方向 ================= */
+
+/** 单元类型 */
+const UNIT_KINDS = Object.freeze({
+  'session-log': { code: 'UK-01', label: '会话日志' },
+  cache: { code: 'UK-02', label: '派生缓存' },
+  text: { code: 'UK-03', label: '文本' },
+  binary: { code: 'UK-04', label: '二进制' },
+});
+
+/** 工作区取回的方式（`outcome: 'pulled'` 的 `mode`） */
+const WORKSPACE_PULL_MODES = Object.freeze({
+  ff: { code: 'WP-01', label: '快进' },
+  merge: { code: 'WP-02', label: '合并' },
+  reset: { code: 'WP-03', label: '重置到远端' },
+});
+
+/** 内容合并写回的方式（`result.merged[].mode`） */
+const CONTENT_MERGE_MODES = Object.freeze({
+  append: { code: 'CM-01', label: '纯追加拼接' },
+});
+
+/** 一次操作的范围（`resolveMainPaths` 的 `mode`） */
+const SCOPE_MODES = Object.freeze({
+  all: { code: 'SL-01', label: '全部会话' },
+  session: { code: 'SL-02', label: '单个会话' },
+});
+
+/** 强制覆盖的方向 */
+const FORCE_MODES = Object.freeze({
+  pull: { code: 'FM-01', label: '以远端覆盖本机' },
+  push: { code: 'FM-02', label: '以本机覆盖远端' },
+});
+
+/** 对齐（纯快进）的结果 */
+const ALIGN_OUTCOMES = Object.freeze({
+  upToDate: { code: 'AL-01', label: '本机已包含远端全部内容' },
+  aligned: { code: 'AL-02', label: '已快进至远端' },
+});
+
+/** 裁决的结果 */
+const RESOLVE_OUTCOMES = Object.freeze({
+  applied: { code: 'RV-01', label: '已按裁决处理' },
+  'needs-choice': { code: 'RV-02', label: '还没有选择任何一项' },
+});
+
+/* ================= 运行来源 ================= */
+
+/** 一次操作的发起来源（`RunState.reason`），不是冲突情形 */
+const RUN_SOURCES = Object.freeze({
+  web: { code: 'SR-01', label: '界面' },
+  'agent-tool': { code: 'SR-02', label: 'agent 工具' },
+  'resolve-conflicts': { code: 'SR-03', label: '冲突裁决' },
+  test: { code: 'SR-04', label: '测试' },
+});
+
+/**
+ * 所有**状态/结果**族：族名 → 该族的值集合。
+ * `cases.js` 的 `familiesOf()` 把它与冲突情形合并成完整索引。
+ */
+const OUTCOME_FAMILIES = Object.freeze({
+  repoState: Object.keys(REPO_STATES),
+  sessionState: Object.keys(SESSION_STATES),
+  validationProblem: Object.keys(VALIDATION_PROBLEMS),
+  sessionWrite: Object.keys(SESSION_WRITE_MODES),
+  mergeOutcome: Object.keys(MERGE_OUTCOMES),
+  writeVerify: Object.keys(WRITE_VERIFY_RESULTS),
+  unitKind: Object.keys(UNIT_KINDS),
+  workspaceOutcome: Object.keys(WORKSPACE_OUTCOMES),
+  workspaceError: Object.keys(WORKSPACE_ERROR_KINDS),
+  workspacePullMode: Object.keys(WORKSPACE_PULL_MODES),
+  contentMergeMode: Object.keys(CONTENT_MERGE_MODES),
+  scopeMode: Object.keys(SCOPE_MODES),
+  forceMode: Object.keys(FORCE_MODES),
+  alignOutcome: Object.keys(ALIGN_OUTCOMES),
+  resolveOutcome: Object.keys(RESOLVE_OUTCOMES),
+  runSource: Object.keys(RUN_SOURCES),
+});
+
+exports.labelOf = labelOf;
+exports.codeOf = codeOf;
+exports.WORKSPACE_OUTCOMES = WORKSPACE_OUTCOMES;
+exports.WORKSPACE_OUTCOME_VALUES = WORKSPACE_OUTCOME_VALUES;
+exports.isKnownOutcome = isKnownOutcome;
+exports.outcomeLabel = outcomeLabel;
+exports.outcomeCode = outcomeCode;
+exports.outcomeLevel = outcomeLevel;
+exports.WORKSPACE_ERROR_KINDS = WORKSPACE_ERROR_KINDS;
+exports.errorLabel = errorLabel;
+exports.tallyOutcomes = tallyOutcomes;
+exports.operationOk = operationOk;
+exports.REPO_STATES = REPO_STATES;
+exports.SESSION_STATES = SESSION_STATES;
+exports.VALIDATION_PROBLEMS = VALIDATION_PROBLEMS;
+exports.SESSION_WRITE_MODES = SESSION_WRITE_MODES;
+exports.MERGE_OUTCOMES = MERGE_OUTCOMES;
+exports.WRITE_VERIFY_RESULTS = WRITE_VERIFY_RESULTS;
+exports.UNIT_KINDS = UNIT_KINDS;
+exports.WORKSPACE_PULL_MODES = WORKSPACE_PULL_MODES;
+exports.CONTENT_MERGE_MODES = CONTENT_MERGE_MODES;
+exports.SCOPE_MODES = SCOPE_MODES;
+exports.FORCE_MODES = FORCE_MODES;
+exports.ALIGN_OUTCOMES = ALIGN_OUTCOMES;
+exports.RESOLVE_OUTCOMES = RESOLVE_OUTCOMES;
+exports.RUN_SOURCES = RUN_SOURCES;
+exports.OUTCOME_FAMILIES = OUTCOME_FAMILIES;
+      },
       "./domain/cases.js": (exports, module, __req) => {
 const { STATE_LABEL, NEEDS_DECISION_STATES, STATE_RANK } = __req("./domain/classify.js");
+const { OUTCOME_FAMILIES } = __req("./domain/outcomes.js");
 /**
  * 用例登记表 —— **同步域里所有"情形"的唯一目录**。
  *
@@ -701,9 +984,9 @@ function assertChoice(reason, choice) {
 }
 
 /* ================= 其它情形目录 =================
- * 这些族的定义本来就单点（在各自的模块里），这里只做**目录**：
- * 对外通过 `CASE_FAMILIES` / `familiesOf()` 查询，不鼓励直接引用具体族，
- * 以免又多出一条"某处硬编码了一个状态名"的路径。
+ * 状态/结果类的情形登记在 `outcomes.js`（带 code + 中文文案）；
+ * 这里只把它们与冲突情形合并成**一个索引**，对外统一用
+ * `CASE_FAMILIES` / `familiesOf()` 查询。
  */
 
 /**
@@ -711,52 +994,12 @@ function assertChoice(reason, choice) {
  * "所有情形去哪查"只有一个入口。
  */
 
-/** 单元类型（会话日志 / 派生缓存 / 文本 / 二进制） */
-const UNIT_KINDS = Object.freeze(['session-log', 'cache', 'text', 'binary']);
-
-/** 会话日志写入的四种结果（`session-guard.classifySessionWrite`） */
-const SESSION_WRITE_MODES = Object.freeze(['same', 'write', 'keep-disk', 'conflict']);
-
-/** 会话日志合并的六种结果（`session-log.mergeSessionLog`） */
-const MERGE_OUTCOMES = Object.freeze([
-  'equal', 'ours', 'theirs', 'divergent', 'header-mismatch', 'unreadable',
-]);
-
-/** 会话日志校验问题的五种原因（`session-log.validateSessionLog`） */
-const VALIDATION_PROBLEMS = Object.freeze([
-  'empty', 'missing-seq', 'gap', 'rewind', 'unreadable',
-]);
-
-/** 写后复核的结果（`session-guard.verifyAfterWrite`）：`ok` 之外的三种拒绝原因 */
-const WRITE_VERIFY_RESULTS = Object.freeze(['shorter', 'invalid', 'unreadable']);
-
-/**
- * 一次操作的"发起来源"（`RunState.reason`）。
- * 它在日志与 summary 里出现，但**不是**冲突情形，单独归一族以免混淆。
- */
-const RUN_SOURCES = Object.freeze(['web', 'agent-tool', 'resolve-conflicts', 'test']);
-
-
-/** 仓库/历史层面的情形（`readSnapshot` 与各用例的 early return） */
-const REPO_STATES = Object.freeze([
-  'no-remote', // 远端还没有这条分支
-  'no-local',  // 本机还没有任何提交
-  'unrelated', // 两边没有共同历史
-  'empty',     // 范围内没有任何改动
-  'uptodate',  // 本机与远端一致
-]);
 
 /** 所有已登记的"情形族"，键是族名，值是字面量集合 */
 const CASE_FAMILIES = Object.freeze({
   conflict: CONFLICT_REASONS,
-  repoState: REPO_STATES,
   unitState: Object.keys(STATE_LABEL),
-  unitKind: UNIT_KINDS,
-  sessionWrite: SESSION_WRITE_MODES,
-  mergeOutcome: MERGE_OUTCOMES,
-  validationProblem: VALIDATION_PROBLEMS,
-  writeVerify: WRITE_VERIFY_RESULTS,
-  runSource: RUN_SOURCES,
+  ...OUTCOME_FAMILIES,
 });
 
 /** 某个字面量属于哪一族（可能是多族，例如 unreadable） */
@@ -806,13 +1049,6 @@ const { caseLabel, caseCode, isDeleteReason, isRepairableReason, optionsFor: opt
  * 客户端与宿主端**打包的是同一个文件**，物理上不可能再漂。
  */
 
-/**
- * 会话列表的四种状态文案。
- * 注意：这是"某个会话相对远端"的概览状态，与单元状态 A1..A13 **不是一回事**
- * （后者由宿主端算好、随 `unitStates` 下发，客户端不重算）。
- */
-const STATE_LABEL = { same: '一致', differs: '与远端不同', 'remote-only': '仅远端', 'local-only': '仅本机' };
-
 /** 待裁决原因的界面文案（来自登记表；未知原因原样显示，绝不吞掉信息） */
 const reasonLabel = caseLabel;
 
@@ -828,7 +1064,6 @@ function optionsFor(conflict) {
 }
 
 
-exports.STATE_LABEL = STATE_LABEL;
 exports.reasonLabel = reasonLabel;
 exports.reasonCode = reasonCode;
 exports.BULK_LABEL = BULK_LABEL;
@@ -874,6 +1109,7 @@ function createInitialPanelState({ showSidebar = true } = {}) {
     units: [],
     unitsTotal: 0,
     unitsReason: '',
+    unitsReasonLabel: '',
     unitsError: '',
     unitFilter: 'todo',
     ignore: { sessions: [], workspaces: [], workspaceFiles: {} },
@@ -1056,6 +1292,7 @@ function usePanelActions({ state, set }) {
       set('units', r.units);
       set('unitsTotal', typeof r.total === 'number' ? r.total : r.units.length);
       set('unitsReason', r.reason || '');
+      set('unitsReasonLabel', r.reasonLabel || '');
       if (r.ignore) set('ignore', r.ignore);
     } catch (e) { set('unitsError', '读取条目状态失败：' + (e?.message || e)); }
   }, [set]);
@@ -1531,7 +1768,6 @@ exports.fmtSize = fmtSize;
       },
       "./interfaces/client/components/SessionList.js": (exports, module, __req) => {
 const { h } = __req("./interfaces/client/react.js");
-const { STATE_LABEL } = __req("./interfaces/client/conflict-options.js");
 const { fmtTime, fmtSize } = __req("./interfaces/client/format.js");
 /**
  * 会话搜索 + 单选列表（范围选「单个会话」时才渲染）。
@@ -1556,7 +1792,7 @@ function SessionList({ sessions, query, setQuery, selected, setSelected, wsName 
             h('div', { className: 'dcs-txt' },
               h('div', { className: 'dcs-t1' }, s.title || '(无标题会话)'),
               h('div', { className: 'dcs-t2' }, `${wsName(s.workspaceId)} · ${fmtTime(s.mtime)} · ${fmtSize(s.size)}`)),
-            h('span', { className: 'dcs-pill is-' + s.state }, STATE_LABEL[s.state] || s.state));
+            h('span', { className: 'dcs-pill is-' + s.state }, s.stateLabel || s.state));
         })));
 }
 
@@ -1620,13 +1856,13 @@ const { Segmented } = __req("./interfaces/client/components/Segmented.js");
  *
  * 空态区分三种情况，别把它们混成一句话：
  *   - unitsError：接口坏了（形状不对 / 请求失败）—— 必须显式报错；
- *   - unitsReason === 'no-remote' / 'no-local'：还没有基线或还没有提交；
+ *   - unitsReason：宿主端给的状态码；unitsReasonLabel 是它的人话版本（不再在客户端映射）；
  *   - 其余：确实都一致。
  * （tests/client/render.test.mjs 对这里的源码有契约断言。）
  */
 
 function UnitTable({
-  units, allUnits, unitsReason, unitsError,
+  units, allUnits, unitsReason, unitsReasonLabel, unitsError,
   unitFilter, setUnitFilter, running, onToggleIgnore, onForce,
 }) {
   return h('div', { className: 'dcs-sec' },
@@ -1647,9 +1883,9 @@ function UnitTable({
           ? unitsError
           : allUnits.length
             ? '所有条目均与远端一致。'
-            : unitsReason === 'no-remote' ? '远端还没有基线，请先执行一次推送。'
-              : unitsReason === 'no-local' ? '本机仓库还没有任何提交。'
-                : '所有条目均与远端一致。')
+            // 文案由宿主端下发（REPO_STATES 的 label），客户端不再自己维护映射；
+            // 缺字段时退回原文，绝不把状态吞掉。
+            : unitsReasonLabel || unitsReason || '所有条目均与远端一致。')
       : h('div', { className: 'dcs-list', style: { maxHeight: 220 } },
         units.map((u) => h('div', { key: u.path, className: 'dcs-item', 'data-static': '1' },
           h('div', { className: 'dcs-txt' },
@@ -1796,120 +2032,6 @@ function LogView({ entries }) {
     }
 
 exports.LogView = LogView;
-      },
-      "./domain/outcomes.js": (exports, module, __req) => {
-/**
- * 运行结果登记表 —— 尤其是**工作区同步的结果**。
- *
- * 以前每个工作区用例各拼一套布尔字段：
- *   `pushed: true` / `pulled: 'ff'` / `upToDate: true` / `skipped: 'no-remote'` /
- *   `ignored: true` / `empty: true` / `error: '…'`
- * 而且 `pulled` 有时是布尔、有时是"用哪种方式取回的"字符串，`summarize()` 只认得
- * 其中两个 —— 于是"3 个工作区有冲突待裁决"这种话根本说不出来。
- *
- * 现在统一成一个 `outcome` 字段，取值来自这张表；`mode` / `reason` 之类的细节
- * 放到相邻字段里。`summarize()` 与界面都按级别（ok / skip / warn / error）统计。
- */
-
-/**
- * @typedef {object} OutcomeSpec
- * @property {string} code    永久代号，日志与报障都用它
- * @property {'ok'|'skip'|'warn'|'error'} level
- * @property {string} label   给人看的一句话
- */
-
-/** @type {Record<string, OutcomeSpec>} */
-const WORKSPACE_OUTCOMES = Object.freeze({
-  pushed: { code: 'WS-01', level: 'ok', label: '已推送' },
-  pulled: { code: 'WS-02', level: 'ok', label: '已取回' },
-  upToDate: { code: 'WS-03', level: 'ok', label: '已是最新' },
-  empty: { code: 'WS-04', level: 'ok', label: '没有可同步的改动' },
-  ignored: { code: 'WS-05', level: 'skip', label: '已忽略' },
-  skipped: { code: 'WS-06', level: 'skip', label: '已跳过' },
-  held: { code: 'WS-07', level: 'warn', label: '有待裁决冲突' },
-  error: { code: 'WS-08', level: 'error', label: '失败' },
-});
-
-const WORKSPACE_OUTCOME_VALUES = Object.freeze(Object.keys(WORKSPACE_OUTCOMES));
-
-function isKnownOutcome(outcome) {
-  return Object.hasOwn(WORKSPACE_OUTCOMES, String(outcome ?? ''));
-}
-
-function outcomeLabel(outcome) {
-  return WORKSPACE_OUTCOMES[outcome]?.label ?? String(outcome ?? '');
-}
-
-function outcomeCode(outcome) {
-  return WORKSPACE_OUTCOMES[outcome]?.code ?? null;
-}
-
-/** 这个结果算是成功、可忽略、需要人看一眼，还是失败 */
-function outcomeLevel(outcome) {
-  return WORKSPACE_OUTCOMES[outcome]?.level ?? 'error';
-}
-
-/**
- * 工作区失败的**原因代号**。
- *
- * 这些以前是 `error: 'no-path'` / `'merge'` 这样的裸 token，`summarize()` 直接把它们
- * 拼进给用户看的一句话里 —— 于是界面上出现「工作区「x」（no-path）」。
- * 现在每个代号有中文说法；自由文本（例如影子仓库初始化失败的完整报错）原样透传。
- */
-const WORKSPACE_ERROR_KINDS = Object.freeze({
-  'no-path': { code: 'WE-01', label: '本机没有可用的目录' },
-  mkdir: { code: 'WE-02', label: '无法创建目录' },
-  conflict: { code: 'WE-03', label: '有冲突待裁决' },
-  merge: { code: 'WE-04', label: '合并失败' },
-});
-
-/** 失败原因 → 给人看的一句话；未登记的（通常是完整报错文本）原样返回 */
-function errorLabel(err) {
-  const key = String(err ?? '');
-  return WORKSPACE_ERROR_KINDS[key]?.label ?? key;
-}
-
-/**
- * 统计一组工作区结果。
- * @param {Array<{outcome?:string, error?:string}>} list
- * @returns {{total:number, ok:number, skip:number, warn:number, error:number,
- *            byOutcome:Record<string,number>, failed:Array<object>}}
- */
-function tallyOutcomes(list = []) {
-  const tally = { total: list.length, ok: 0, skip: 0, warn: 0, error: 0, byOutcome: {}, failed: [] };
-  for (const item of list) {
-    // 未声明 outcome 但带 error 的，一律按失败算（防御：宁可多报失败，不可漏报）
-    const outcome = item?.outcome || (item?.error ? 'error' : 'upToDate');
-    const level = outcomeLevel(outcome);
-    tally[level] += 1;
-    tally.byOutcome[outcome] = (tally.byOutcome[outcome] || 0) + 1;
-    if (level === 'error') tally.failed.push(item);
-  }
-  return tally;
-}
-
-/**
- * 一次操作（push / pull）的整体结果：主数据 + 工作区。
- * 给 `summarize()` 用，也给测试用 —— 判定"这次算不算失败"只有这一处。
- */
-function operationOk(result) {
-  if (!result) return false;
-  if (result.hardError) return false;
-  const tally = tallyOutcomes(result.workspaces || []);
-  if (tally.error) return false;
-  return !result.error;
-}
-
-exports.WORKSPACE_OUTCOMES = WORKSPACE_OUTCOMES;
-exports.WORKSPACE_OUTCOME_VALUES = WORKSPACE_OUTCOME_VALUES;
-exports.isKnownOutcome = isKnownOutcome;
-exports.outcomeLabel = outcomeLabel;
-exports.outcomeCode = outcomeCode;
-exports.outcomeLevel = outcomeLevel;
-exports.WORKSPACE_ERROR_KINDS = WORKSPACE_ERROR_KINDS;
-exports.errorLabel = errorLabel;
-exports.tallyOutcomes = tallyOutcomes;
-exports.operationOk = operationOk;
       },
       "./interfaces/client/components/RunResultCard.js": (exports, module, __req) => {
 const { h } = __req("./interfaces/client/react.js");
@@ -2174,6 +2296,7 @@ function SyncPanel({ variant, t }) {
       units: filteredUnits,
       allUnits: state.units,
       unitsReason: state.unitsReason,
+      unitsReasonLabel: state.unitsReasonLabel,
       unitsError: state.unitsError,
       unitFilter: state.unitFilter,
       setUnitFilter: (v) => set('unitFilter', v),

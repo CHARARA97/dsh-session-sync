@@ -17,6 +17,7 @@ import { isSessionLogRel, sessionIdOfPath, sessionCacheIdOf } from '../shared/ds
 import { readSnapshot } from './snapshot.js';
 import { remoteTree, localBlobShas } from './git.js';
 import { pendingPathSet, pathIsMuted, decisionMap } from './prefs.js';
+import { REPO_STATES, SESSION_STATES, labelOf } from '../domain/outcomes.js';
 
 const MAIN_REPO = 'main';
 
@@ -92,8 +93,13 @@ export function createStatus({ git, fs, stores, host, home, userHome, getRunStat
     if (!snap.ok) {
       return { ok: false, unrelated: false, units: [], total: 0, error: snap.error || '读取快照失败' };
     }
-    if (snap.noRemote) return { ok: false, unrelated: false, units: [], total: 0, reason: 'no-remote' };
-    if (snap.noLocal) return { ok: false, unrelated: false, units: [], total: 0, reason: 'no-local' };
+    // 文案随载荷下发：客户端不再自己维护一份「no-remote → 中文」的映射
+    if (snap.noRemote) {
+      return { ok: false, unrelated: false, units: [], total: 0, reason: 'no-remote', reasonLabel: labelOf(REPO_STATES, 'no-remote') };
+    }
+    if (snap.noLocal) {
+      return { ok: false, unrelated: false, units: [], total: 0, reason: 'no-local', reasonLabel: labelOf(REPO_STATES, 'no-local') };
+    }
 
     const units = [];
     for (const u of snap.snapshot.units) {
@@ -208,6 +214,8 @@ export function createStatus({ git, fs, stores, host, home, userHome, getRunStat
           mtime: s.mtime,
           relLog: s.relLog,
           state,
+          // 文案随载荷下发，客户端只渲染（以前这里只有 state，中文写在客户端）
+          stateLabel: labelOf(SESSION_STATES, state),
         };
       });
       out.localSessionCount = local.length;

@@ -304,10 +304,12 @@ export function assertChoice(reason, choice) {
 }
 
 /* ================= 其它情形目录 =================
- * 这些族的定义本来就单点（在各自的模块里），这里只做**目录**：
- * 对外通过 `CASE_FAMILIES` / `familiesOf()` 查询，不鼓励直接引用具体族，
- * 以免又多出一条"某处硬编码了一个状态名"的路径。
+ * 状态/结果类的情形登记在 `outcomes.js`（带 code + 中文文案）；
+ * 这里只把它们与冲突情形合并成**一个索引**，对外统一用
+ * `CASE_FAMILIES` / `familiesOf()` 查询。
  */
+
+import { OUTCOME_FAMILIES } from './outcomes.js';
 
 /**
  * 单元状态（规格表 A）。定义本来就在 `classify.js`，这里 re-export 是为了让
@@ -315,53 +317,13 @@ export function assertChoice(reason, choice) {
  */
 export { STATE_LABEL, NEEDS_DECISION_STATES, STATE_RANK };
 
-/** 单元类型（会话日志 / 派生缓存 / 文本 / 二进制） */
-const UNIT_KINDS = Object.freeze(['session-log', 'cache', 'text', 'binary']);
-
-/** 会话日志写入的四种结果（`session-guard.classifySessionWrite`） */
-const SESSION_WRITE_MODES = Object.freeze(['same', 'write', 'keep-disk', 'conflict']);
-
-/** 会话日志合并的六种结果（`session-log.mergeSessionLog`） */
-const MERGE_OUTCOMES = Object.freeze([
-  'equal', 'ours', 'theirs', 'divergent', 'header-mismatch', 'unreadable',
-]);
-
-/** 会话日志校验问题的五种原因（`session-log.validateSessionLog`） */
-const VALIDATION_PROBLEMS = Object.freeze([
-  'empty', 'missing-seq', 'gap', 'rewind', 'unreadable',
-]);
-
-/** 写后复核的结果（`session-guard.verifyAfterWrite`）：`ok` 之外的三种拒绝原因 */
-const WRITE_VERIFY_RESULTS = Object.freeze(['shorter', 'invalid', 'unreadable']);
-
-/**
- * 一次操作的"发起来源"（`RunState.reason`）。
- * 它在日志与 summary 里出现，但**不是**冲突情形，单独归一族以免混淆。
- */
-const RUN_SOURCES = Object.freeze(['web', 'agent-tool', 'resolve-conflicts', 'test']);
-
 export { EFFECT_VALUES };
-
-/** 仓库/历史层面的情形（`readSnapshot` 与各用例的 early return） */
-const REPO_STATES = Object.freeze([
-  'no-remote', // 远端还没有这条分支
-  'no-local',  // 本机还没有任何提交
-  'unrelated', // 两边没有共同历史
-  'empty',     // 范围内没有任何改动
-  'uptodate',  // 本机与远端一致
-]);
 
 /** 所有已登记的"情形族"，键是族名，值是字面量集合 */
 export const CASE_FAMILIES = Object.freeze({
   conflict: CONFLICT_REASONS,
-  repoState: REPO_STATES,
   unitState: Object.keys(STATE_LABEL),
-  unitKind: UNIT_KINDS,
-  sessionWrite: SESSION_WRITE_MODES,
-  mergeOutcome: MERGE_OUTCOMES,
-  validationProblem: VALIDATION_PROBLEMS,
-  writeVerify: WRITE_VERIFY_RESULTS,
-  runSource: RUN_SOURCES,
+  ...OUTCOME_FAMILIES,
 });
 
 /** 某个字面量属于哪一族（可能是多族，例如 unreadable） */

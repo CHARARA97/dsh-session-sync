@@ -51,6 +51,7 @@ export function usePanelActions({ state, set }) {
       set('units', r.units);
       set('unitsTotal', typeof r.total === 'number' ? r.total : r.units.length);
       set('unitsReason', r.reason || '');
+      set('unitsReasonLabel', r.reasonLabel || '');
       if (r.ignore) set('ignore', r.ignore);
     } catch (e) { set('unitsError', '读取条目状态失败：' + (e?.message || e)); }
   }, [set]);

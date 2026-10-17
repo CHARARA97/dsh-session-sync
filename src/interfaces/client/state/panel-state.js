@@ -35,6 +35,7 @@ export function createInitialPanelState({ showSidebar = true } = {}) {
     units: [],
     unitsTotal: 0,
     unitsReason: '',
+    unitsReasonLabel: '',
     unitsError: '',
     unitFilter: 'todo',
     ignore: { sessions: [], workspaces: [], workspaceFiles: {} },

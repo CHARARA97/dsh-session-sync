@@ -3,7 +3,6 @@
  * 每行显示标题、工作区 / 时间 / 体积，以及相对远端的状态胶囊。
  */
 import { h } from '../react.js';
-import { STATE_LABEL } from '../conflict-options.js';
 import { fmtTime, fmtSize } from '../format.js';
 
 export function SessionList({ sessions, query, setQuery, selected, setSelected, wsName }) {
@@ -24,6 +23,6 @@ export function SessionList({ sessions, query, setQuery, selected, setSelected, 
             h('div', { className: 'dcs-txt' },
               h('div', { className: 'dcs-t1' }, s.title || '(无标题会话)'),
               h('div', { className: 'dcs-t2' }, `${wsName(s.workspaceId)} · ${fmtTime(s.mtime)} · ${fmtSize(s.size)}`)),
-            h('span', { className: 'dcs-pill is-' + s.state }, STATE_LABEL[s.state] || s.state));
+            h('span', { className: 'dcs-pill is-' + s.state }, s.stateLabel || s.state));
         })));
 }

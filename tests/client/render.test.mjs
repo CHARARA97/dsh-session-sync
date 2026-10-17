@@ -611,7 +611,11 @@ async function main() {
     assert.ok(/意外的格式/.test(SRC), '客户端遇到坏形状必须显式报错');
     assert.ok(!/暂无可比较数据，请先执行一次推送以建立基线/.test(SRC),
       '不该再用那句会把「接口坏了」伪装成「没有差异」的文案');
-    assert.ok(/unitsReason === 'no-remote'/.test(SRC), '没有远端基线时应当给出准确说法');
+    // 契约变了：文案由宿主端随 `reasonLabel` 下发（REPO_STATES 的 label），
+    // 客户端只渲染、不解释。这里钉住"用下发的 label"且"不再自己映射状态码"。
+    assert.ok(/unitsReasonLabel/.test(SRC), '应当渲染宿主端下发的 unitsReasonLabel');
+    assert.ok(!/unitsReason === 'no-remote'/.test(SRC),
+      '不该再在客户端硬编码 no-remote 的中文（文案属于宿主端）');
   });
 
   await step('侧栏按钮：运行中显示转圈 +「同步中…」', async () => {

@@ -81,6 +81,18 @@ await step('/units 在「没有远端基线」时：units 是空数组，而不�
   assert.equal(body.reason, 'no-remote', 'reason 必须在顶层，界面据此给出准确说法');
 });
 
+await step('/units 的「没有基线」说明由宿主端下发中文，客户端不自己映射', async () => {
+  const call = mount(baseServices({
+    unitStates: async () => ({
+      ok: false, unrelated: false, units: [], total: 0,
+      reason: 'no-remote', reasonLabel: '远端还没有可用的分支',
+    }),
+  }));
+  const body = await call('units');
+  assert.equal(body.reason, 'no-remote');
+  assert.equal(body.reasonLabel, '远端还没有可用的分支', 'reasonLabel 必须随载荷下发');
+});
+
 await step('/units 抛错时：200 + ok:false + error，而不是把异常抛给 HTTP 层', async () => {
   const call = mount(baseServices({
     unitStates: async () => { throw new Error('扫描炸了'); },

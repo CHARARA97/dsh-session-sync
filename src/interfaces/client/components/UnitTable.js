@@ -3,7 +3,7 @@
  *
  * 空态区分三种情况，别把它们混成一句话：
  *   - unitsError：接口坏了（形状不对 / 请求失败）—— 必须显式报错；
- *   - unitsReason === 'no-remote' / 'no-local'：还没有基线或还没有提交；
+ *   - unitsReason：宿主端给的状态码；unitsReasonLabel 是它的人话版本（不再在客户端映射）；
  *   - 其余：确实都一致。
  * （tests/client/render.test.mjs 对这里的源码有契约断言。）
  */
@@ -11,7 +11,7 @@ import { h } from '../react.js';
 import { Segmented } from './Segmented.js';
 
 export function UnitTable({
-  units, allUnits, unitsReason, unitsError,
+  units, allUnits, unitsReason, unitsReasonLabel, unitsError,
   unitFilter, setUnitFilter, running, onToggleIgnore, onForce,
 }) {
   return h('div', { className: 'dcs-sec' },
@@ -32,9 +32,9 @@ export function UnitTable({
           ? unitsError
           : allUnits.length
             ? '所有条目均与远端一致。'
-            : unitsReason === 'no-remote' ? '远端还没有基线，请先执行一次推送。'
-              : unitsReason === 'no-local' ? '本机仓库还没有任何提交。'
-                : '所有条目均与远端一致。')
+            // 文案由宿主端下发（REPO_STATES 的 label），客户端不再自己维护映射；
+            // 缺字段时退回原文，绝不把状态吞掉。
+            : unitsReasonLabel || unitsReason || '所有条目均与远端一致。')
       : h('div', { className: 'dcs-list', style: { maxHeight: 220 } },
         units.map((u) => h('div', { key: u.path, className: 'dcs-item', 'data-static': '1' },
           h('div', { className: 'dcs-txt' },

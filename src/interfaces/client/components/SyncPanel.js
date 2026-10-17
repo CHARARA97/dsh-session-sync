@@ -96,6 +96,7 @@ export function SyncPanel({ variant, t }) {
       units: filteredUnits,
       allUnits: state.units,
       unitsReason: state.unitsReason,
+      unitsReasonLabel: state.unitsReasonLabel,
       unitsError: state.unitsError,
       unitFilter: state.unitFilter,
       setUnitFilter: (v) => set('unitFilter', v),
