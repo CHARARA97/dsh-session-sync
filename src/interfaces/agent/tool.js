@@ -93,7 +93,7 @@ export function createChatSyncTool({ services, home }) {
     if (action === 'align') {
       const r = await services.alignToRemote();
       if (!r.ok) return `重新对齐失败：${r.error}`;
-      if (r.upToDate) {
+      if (r.outcome === 'upToDate') {
         return r.ahead
           ? `本机已包含远端全部内容（领先 ${r.ahead} 个提交，均为本机此前交付的记录）。`
           : '本机与远端一致。';

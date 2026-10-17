@@ -122,7 +122,7 @@ export function usePanelActions({ state, set }) {
     set('busyMsg', '');
     const r = await jpost('align', {});
     if (r && r.ok) {
-      set('busyMsg', r.upToDate
+      set('busyMsg', r.outcome === 'upToDate'
         ? (r.ahead ? `本机已包含远端全部内容（领先 ${r.ahead} 个提交，均为本机此前交付的记录）。` : '本机与远端一致。')
         : '已快进至远端。');
     } else {

@@ -18,7 +18,8 @@ import {
   WORKSPACE_OUTCOMES, WORKSPACE_OUTCOME_VALUES, WORKSPACE_ERROR_KINDS, OUTCOME_FAMILIES,
   REPO_STATES, SESSION_STATES, VALIDATION_PROBLEMS, SESSION_WRITE_MODES,
   MERGE_OUTCOMES, WRITE_VERIFY_RESULTS, UNIT_KINDS, WORKSPACE_PULL_MODES,
-  CONTENT_MERGE_MODES, FORCE_MODES, ALIGN_OUTCOMES, RESOLVE_OUTCOMES, RUN_SOURCES, SCOPE_MODES,
+  CONTENT_MERGE_MODES, FORCE_MODES, ALIGN_OUTCOMES, RESOLVE_OUTCOMES, RESOLVE_ERRORS,
+  RUN_SOURCES, SCOPE_MODES,
   isKnownOutcome, outcomeLabel, outcomeCode, outcomeLevel, labelOf, codeOf,
   tallyOutcomes, operationOk, errorLabel,
 } from '../../src/domain/outcomes.js';
@@ -35,7 +36,8 @@ const ALL_FAMILIES = {
   WORKSPACE_OUTCOMES, WORKSPACE_ERROR_KINDS,
   REPO_STATES, SESSION_STATES, VALIDATION_PROBLEMS, SESSION_WRITE_MODES,
   MERGE_OUTCOMES, WRITE_VERIFY_RESULTS, UNIT_KINDS, WORKSPACE_PULL_MODES,
-  CONTENT_MERGE_MODES, FORCE_MODES, ALIGN_OUTCOMES, RESOLVE_OUTCOMES, RUN_SOURCES, SCOPE_MODES,
+  CONTENT_MERGE_MODES, FORCE_MODES, ALIGN_OUTCOMES, RESOLVE_OUTCOMES, RESOLVE_ERRORS,
+  RUN_SOURCES, SCOPE_MODES,
 };
 
 await step('每个族都是 { 值: {code,label} } 结构，没有裸字符串族', () => {
@@ -111,6 +113,55 @@ await step('代码里每个 `mode: \'…\'` 都属于某个已登记族（git �
   for (const list of Object.values(OUTCOME_FAMILIES)) for (const v of list) known.add(v);
   const unknown = semantic.filter((v) => !known.has(v));
   assert.deepEqual(unknown, [], `以下 mode 值没有登记，界面上会显示英文代号：\n  ${unknown.join('\n  ')}`);
+});
+
+
+await step('裁决问题条目：每处 pushIssue 用的代号都已登记', () => {
+  const SRC = path.join(ROOT, 'src');
+  const walk = (dir, out = []) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(abs, out);
+      else if (ent.name.endsWith('.js')) out.push(abs);
+    }
+    return out;
+  };
+  const re = /pushIssue\([^,]+,\s*'([a-z-]+)'/g;
+  const used = new Set();
+  for (const abs of walk(SRC)) {
+    const code = fs.readFileSync(abs, 'utf8');
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(code))) used.add(m[1]);
+  }
+  assert.ok(used.size >= 6, `只找到 ${used.size} 个问题代号，扫描规则是不是失效了？`);
+  const unknown = [...used].filter((c) => !Object.hasOwn(RESOLVE_ERRORS, c));
+  assert.deepEqual(unknown, [], `以下问题代号没有登记，界面上只能看到英文：\n  ${unknown.join('\n  ')}`);
+});
+
+await step('代码里每个 `outcome: \'…\'` 都属于某个已登记族', () => {
+  const SRC = path.join(ROOT, 'src');
+  const walk = (dir, out = []) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(abs, out);
+      else if (ent.name.endsWith('.js')) out.push(abs);
+    }
+    return out;
+  };
+  const re = /outcome:\s*'([a-zA-Z-]+)'/g;
+  const used = new Set();
+  for (const abs of walk(SRC)) {
+    const code = fs.readFileSync(abs, 'utf8');
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(code))) used.add(m[1]);
+  }
+  assert.ok(used.size >= 5, `只找到 ${used.size} 个 outcome 值，扫描规则是不是失效了？`);
+  const known = new Set();
+  for (const list of Object.values(OUTCOME_FAMILIES)) for (const v of list) known.add(v);
+  const unknown = [...used].filter((v) => !known.has(v));
+  assert.deepEqual(unknown, [], `以下 outcome 没有登记：\n  ${unknown.join('\n  ')}`);
 });
 
 /* ================= 客户端不得再映射服务端枚举 ================= */

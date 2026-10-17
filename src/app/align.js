@@ -33,7 +33,7 @@ export function createAlign({ git, stores, repoSetup }) {
     const remote = await gitFor(['rev-parse', '--verify', ref]);
     if (!ok(remote)) return { ok: false, error: '远端还没有可对齐的分支。' };
     if (!ok(local)) return { ok: false, error: '本机还没有任何提交。' };
-    if (String(local.out).trim() === String(remote.out).trim()) return { ok: true, upToDate: true };
+    if (String(local.out).trim() === String(remote.out).trim()) return { ok: true, outcome: 'upToDate' };
 
     // 远端已经是本机的祖先 → 本机包含远端全部内容（领先的那些是本机自己已交付的记录）
     const remoteInLocal = await gitFor([
@@ -42,7 +42,7 @@ export function createAlign({ git, stores, repoSetup }) {
     if (ok(remoteInLocal)) {
       const counts = await gitFor(['rev-list', '--left-right', '--count', `${ref}...HEAD`]);
       const [behind, ahead] = ok(counts) ? String(counts.out).trim().split(/\s+/).map(Number) : [0, 0];
-      return { ok: true, upToDate: true, ahead: ahead || 0, behind: behind || 0 };
+      return { ok: true, outcome: 'upToDate', ahead: ahead || 0, behind: behind || 0 };
     }
 
     // 快进会改写工作树：先把本机改动固定成一个快照（只提交，不推送）
@@ -55,7 +55,7 @@ export function createAlign({ git, stores, repoSetup }) {
     if (!ok(ff)) {
       return { ok: false, error: `纯快进失败（本机有远端没有的提交）：${clip(ff.err || ff.code)}` };
     }
-    return { ok: true, aligned: true };
+    return { ok: true, outcome: 'aligned' };
   }
 
   return { alignToRemote };

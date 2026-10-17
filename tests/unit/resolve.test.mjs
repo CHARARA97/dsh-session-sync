@@ -564,8 +564,14 @@ await step('工作区裁决(a)：工作区不在登记表里时明确报错，�
   assert.equal(r.remaining, 1, '没处理的工作区项必须留在待裁决里');
   assert.equal(r.detail.errors.length, 1);
   // 必须说清「为什么没处理」，而且带上具体是哪个工作区
-  assert.match(r.detail.errors[0], /工作区已不在登记表中/);
-  assert.match(r.detail.errors[0], /ws:proj-1/);
+  // errors 现在是结构化条目 { code, reason, path, message }，
+  // 代号 RE-xx 让"用户报一句界面文字"能直达产生点。
+  const issue = r.detail.errors[0];
+  assert.equal(typeof issue, 'object', 'errors 应当是结构化条目');
+  assert.equal(issue.reason, 'workspace-missing');
+  assert.match(issue.code, /^RE-\d{2}$/);
+  assert.equal(issue.path, 'ws:proj-1');
+  assert.match(issue.message, /工作区已不在登记表中/);
   // 记录仍在磁盘上，界面下次还能看到它 —— 证明不是静默丢弃
   const still = w.stores.listPending();
   assert.equal(still.length, 1);
@@ -576,7 +582,7 @@ await step('工作区裁决(a)：工作区不在登记表里时明确报错，�
   assert.equal((await w.resolver.resolveConflicts({ pendingId: 'nope', decisions: [] })).ok, false);
   const noneChosen = await w.resolver.resolveConflicts({ pendingId: store.id, decisions: [] });
   assert.equal(noneChosen.ok, false);
-  assert.equal(noneChosen.needsChoice, true);
+  assert.equal(noneChosen.outcome, 'needs-choice');
 });
 
 await step('工作区裁决(b)：已接线的裁决真的在影子仓库里生效，且该项从待裁决里消失', async () => {

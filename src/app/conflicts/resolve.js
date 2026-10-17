@@ -11,6 +11,7 @@
  */
 import { resolveWorkspacePath as domainResolveWorkspacePath } from '../../domain/paths.js';
 import { assertChoice, caseCode, defaultSide } from '../../domain/cases.js';
+import { pushIssue, formatIssues } from './issues.js';
 
 /**
  * @param {{stores:object, host:object, fs:object, userHome:string|null,
@@ -31,7 +32,7 @@ export function createResolveDispatch({
    *
    * @param {{pendingId:string, decisions:Array<{id:string, choice:string}>}} input
    * @returns {Promise<{ok:boolean, detail:{resolved:Array,both:Array,errors:Array},
-   *                    remaining:number, log:Array, error?:string, needsChoice?:boolean}>}
+   *                    remaining:number, log:Array, error?:string, outcome?:string}>}
    */
   async function resolveConflicts({ pendingId, decisions } = {}) {
     const pending = stores.listPending().find((p) => p.id === pendingId);
@@ -42,7 +43,7 @@ export function createResolveDispatch({
     const decided = all.filter((c) => choiceMap.has(c.id));
     const remaining = all.filter((c) => !choiceMap.has(c.id));
     if (!decided.length) {
-      return { ok: false, needsChoice: true, error: '还没有选择任何一项的处理方式。' };
+      return { ok: false, outcome: 'needs-choice', error: '还没有选择任何一项的处理方式。' };
     }
 
     // ── 边界校验：在**动任何文件之前**把非法的 (情形, 裁决) 组合挡掉 ──
@@ -55,20 +56,21 @@ export function createResolveDispatch({
     for (const c of decided) {
       const choice = choiceMap.get(c.id);
       if (!caseCode(c.reason)) {
-        invalid.push(`${c.path}: 情形「${c.reason}」没有在 src/domain/cases.js 登记，拒绝执行。`);
+        // 用结构化的问题条目：带 RE-xx 代号与路径，便于从界面文字直达产生点
+        pushIssue({ errors: invalid }, 'unknown-case', { path: c.path, detail: `情形「${c.reason}」` });
         continue;
       }
       try {
         assertChoice(c.reason, choice);
       } catch (e) {
-        invalid.push(`${c.path}: ${String(e?.message || e)}`);
+        pushIssue({ errors: invalid }, 'invalid-choice', { path: c.path, detail: String(e?.message || e) });
       }
     }
     if (invalid.length) {
       // 一项都不处理 —— 部分执行会让"到底哪些生效了"变得无法解释
       return {
         ok: false,
-        error: `裁决未执行（没有改动任何文件）：\n${invalid.join('\n')}`,
+        error: `裁决未执行（没有改动任何文件）：\n${formatIssues(invalid, '\n')}`,
         detail: { resolved: [], both: [], errors: invalid },
         remaining: all.length,
         log: [],
@@ -108,7 +110,7 @@ export function createResolveDispatch({
         const wsId = repo.slice(3);
         const record = host.workspaceRecords().find((w) => w.id === wsId);
         if (!record) {
-          result.errors.push(`${repo}: 工作区已不在登记表中，无法处理。`);
+          pushIssue(result, 'workspace-missing', { path: repo });
           deferred.push(...list);
           continue;
         }
@@ -120,18 +122,18 @@ export function createResolveDispatch({
           exists: fs.exists,
         }).path;
         if (!real) {
-          result.errors.push(`${repo}: 工作区无可用路径。`);
+          pushIssue(result, 'workspace-no-path', { path: repo });
           deferred.push(...list);
           continue;
         }
         if (!ws?.ensureMirror) {
-          result.errors.push(`${repo}: workspaceSync 未接入，本项未处理，仍留在待裁决记录里。`);
+          pushIssue(result, 'workspace-sync-missing', { path: repo });
           deferred.push(...list);
           continue;
         }
         const mirror = await ws.ensureMirror(record, real, cfg);
         if (!mirror.ok) {
-          result.errors.push(`${repo}: ${mirror.error}`);
+          pushIssue(result, 'workspace-mirror-failed', { path: repo, detail: String(mirror.error) });
           deferred.push(...list);
           continue;
         }
@@ -159,7 +161,7 @@ export function createResolveDispatch({
       }
 
       if (result.errors.length) {
-        return { ok: false, error: result.errors.join('；'), detail: result, remaining: deferred.length, log: log.all() };
+        return { ok: false, error: formatIssues(result.errors), detail: result, remaining: deferred.length, log: log.all() };
       }
       return { ok: true, detail: result, remaining: deferred.length, log: log.all() };
     } catch (e) {

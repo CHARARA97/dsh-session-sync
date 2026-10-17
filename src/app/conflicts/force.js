@@ -10,6 +10,7 @@ import { normRel } from '../../shared/paths.js';
 import { ts, clip } from '../../shared/format.js';
 import { ok } from '../git.js';
 import { MESSAGES } from '../../shared/messages.js';
+import { FORCE_MODES } from '../../domain/outcomes.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, home:string, deliverer:object,
@@ -33,7 +34,8 @@ export function createForce({
   async function forceUnit(relPath, mode) {
     const p = normRel(relPath);
     if (!p) return { ok: false, error: '缺少路径。' };
-    if (mode !== 'pull' && mode !== 'push') return { ok: false, error: MESSAGES.FORCE_MODE };
+    // 方向取值只认登记表里的两个（不再内联写 if）
+    if (!Object.hasOwn(FORCE_MODES, String(mode))) return { ok: false, error: MESSAGES.FORCE_MODE };
 
     const cleared = stores.clearPendingForPath('main', p);
     const cfg = currentCfg();

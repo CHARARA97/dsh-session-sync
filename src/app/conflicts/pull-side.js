@@ -15,6 +15,7 @@ import { decisionKey } from '../../domain/decisions.js';
 import { DELETE_REASONS } from '../../domain/unit.js';
 import { EFFECTS, effectOf, caseCode } from '../../domain/cases.js';
 import { ok } from '../git.js';
+import { pushIssue } from './issues.js';
 
 /**
  * @param {{git:object, fs:object, home:string,
@@ -133,14 +134,14 @@ export function createPullSide({
             log.info('resolve', `${kindLabel} 会话 ${label}：本机版本保留，远端版本已导入为新会话 ${newId}。`);
             result.both.push({ id: c.id, newSessionId: newId, newPath: newRel });
           } else {
-            result.errors.push(`${rel}: 无法将远端会话导入为新会话（日志无法解析）。`);
+            pushIssue(result, 'import-session-failed', { path: rel });
             log.error('resolve', `${rel}: 无法导入远端会话，「两边都留」失败。`);
           }
         } else {
           if (mergeStarted) { await gitFn(['checkout', '--ours', '--', rel]); await gitFn(['add', '--', rel]); }
           // 没有留档远端版本就没法"另存一份"—— 明确报错，绝不让 path.join(null) 抛出来
           if (!c.theirsCopy) {
-            result.errors.push(`${rel}: 这条冲突没有留存远端版本，无法「两边都留」，请改用其他裁决。`);
+            pushIssue(result, 'no-theirs-copy', { path: rel, detail: '请改用其他裁决' });
             log.error('resolve', `${rel}：没有留存远端版本，「两边都留」不可用。`);
             continue;
           }
@@ -155,7 +156,7 @@ export function createPullSide({
         }
 
         // 走到这里说明登记表与实现不同步（入口校验已经挡掉非法组合）
-        result.errors.push(`${rel}: 情形 ${caseCode(c.reason)} 的裁决「${choice}」没有对应的取回侧实现。`);
+        pushIssue(result, 'no-side-impl', { path: rel, detail: `${caseCode(c.reason)} / ${choice}` });
       }
 
       // 兜底：这次没裁决、以及 git 报出的没预判到的冲突，一律恢复本机版本。
@@ -177,7 +178,7 @@ export function createPullSide({
           const cm = await gitFn(['commit', '-m', `${cfg.commitMessage}: 合并远端改动并按裁决处理冲突 (${ts()})`], { timeoutMs: 600000 });
           if (!ok(cm)) {
             const err = `提交合并结果失败：${clip(cm.err || cm.out)}`;
-            result.errors.push(err);
+            pushIssue(result, 'commit-failed', { detail: String(err) });
             log.error('resolve', err);
             return;
           }
@@ -188,12 +189,12 @@ export function createPullSide({
         const st = await gitFn(['status', '--porcelain']);
         if (ok(st) && String(st.out).trim()) {
           const cm = await gitFn(['commit', '-m', `${cfg.commitMessage}: 按裁决应用取回结果 (${ts()})`]);
-          if (!ok(cm)) result.errors.push(`提交失败：${clip(cm.err || cm.out)}`);
+          if (!ok(cm)) pushIssue(result, 'commit-failed', { detail: clip(cm.err || cm.out) });
           else log.done('resolve', `${kindLabel} 已提交裁决结果。`);
         }
       }
     } catch (e) {
-      result.errors.push(String(e?.message || e));
+      pushIssue(result, 'resolve-failed', { detail: String(e?.message || e) });
       try { if (fs.exists(mergeHeadPath)) await gitFn(['merge', '--abort']); } catch { /* ignore */ }
     }
   }

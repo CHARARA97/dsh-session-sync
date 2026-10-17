@@ -159,7 +159,7 @@ const ROUTES = {
     ],
   }),
   'ignore': () => ({ ok: true, ignore: { sessions: [], workspaces: [], workspaceFiles: {} } }),
-  'align': () => ({ ok: true, upToDate: true, ahead: 2, behind: 0 }),
+  'align': () => ({ ok: true, outcome: 'upToDate', ahead: 2, behind: 0 }),
   'force': () => ({ ok: true, mode: 'push', path: 'x' }),
   'session/repair': () => ({
     ok: true, rel: 'sessions/x/session-cccc3333-0000-4000-8000-000000000003/session.v4.jsonl.zstd',

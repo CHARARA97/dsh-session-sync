@@ -609,6 +609,24 @@ const ALIGN_OUTCOMES = Object.freeze({
   aligned: { code: 'AL-02', label: '已快进至远端' },
 });
 
+/** 裁决过程中可能出现的错误（每处 push 都带代号，便于从界面文字直达产生点） */
+const RESOLVE_ERRORS = Object.freeze({
+  'no-side-impl': { code: 'RE-01', label: '这个情形在当前方向还没有实现' },
+  'import-session-failed': { code: 'RE-02', label: '无法把远端会话导入为新会话' },
+  'no-theirs-copy': { code: 'RE-03', label: '没有留存远端版本，无法「两边都留」' },
+  'commit-failed': { code: 'RE-04', label: '提交裁决结果失败' },
+  'resolve-failed': { code: 'RE-05', label: '裁决过程中出错' },
+  'deliverer-missing': { code: 'RE-06', label: '没有可用的交付器，无法把「本机优先」交付到远端' },
+  'redeliver-failed': { code: 'RE-07', label: '重新交付失败' },
+  'still-held': { code: 'RE-08', label: '重新交付时仍有单元无法自动处理' },
+  'workspace-missing': { code: 'RE-09', label: '工作区已不在登记表中' },
+  'workspace-no-path': { code: 'RE-10', label: '工作区在本机没有可用路径' },
+  'workspace-sync-missing': { code: 'RE-11', label: '工作区同步尚未接入' },
+  'workspace-mirror-failed': { code: 'RE-12', label: '工作区影子仓库不可用' },
+  'invalid-choice': { code: 'RE-13', label: '裁决与情形不匹配' },
+  'unknown-case': { code: 'RE-14', label: '冲突情形没有登记' },
+});
+
 /** 裁决的结果 */
 const RESOLVE_OUTCOMES = Object.freeze({
   applied: { code: 'RV-01', label: '已按裁决处理' },
@@ -645,6 +663,7 @@ const OUTCOME_FAMILIES = Object.freeze({
   forceMode: Object.keys(FORCE_MODES),
   alignOutcome: Object.keys(ALIGN_OUTCOMES),
   resolveOutcome: Object.keys(RESOLVE_OUTCOMES),
+  resolveError: Object.keys(RESOLVE_ERRORS),
   runSource: Object.keys(RUN_SOURCES),
 });
 
@@ -672,6 +691,7 @@ exports.CONTENT_MERGE_MODES = CONTENT_MERGE_MODES;
 exports.SCOPE_MODES = SCOPE_MODES;
 exports.FORCE_MODES = FORCE_MODES;
 exports.ALIGN_OUTCOMES = ALIGN_OUTCOMES;
+exports.RESOLVE_ERRORS = RESOLVE_ERRORS;
 exports.RESOLVE_OUTCOMES = RESOLVE_OUTCOMES;
 exports.RUN_SOURCES = RUN_SOURCES;
 exports.OUTCOME_FAMILIES = OUTCOME_FAMILIES;
@@ -1363,7 +1383,7 @@ function usePanelActions({ state, set }) {
     set('busyMsg', '');
     const r = await jpost('align', {});
     if (r && r.ok) {
-      set('busyMsg', r.upToDate
+      set('busyMsg', r.outcome === 'upToDate'
         ? (r.ahead ? `本机已包含远端全部内容（领先 ${r.ahead} 个提交，均为本机此前交付的记录）。` : '本机与远端一致。')
         : '已快进至远端。');
     } else {

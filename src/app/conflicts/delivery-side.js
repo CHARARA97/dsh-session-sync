@@ -13,6 +13,7 @@ import { decisionKey } from '../../domain/decisions.js';
 import { DELETE_REASONS } from '../../domain/unit.js';
 import { EFFECTS, effectOf, caseCode } from '../../domain/cases.js';
 import { readBlob, ok } from '../git.js';
+import { pushIssue } from './issues.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, home:string, deliverer:object,
@@ -103,7 +104,7 @@ export function createDeliverySide({
       }
 
       // 走到这里说明登记表与实现不同步（校验已挡掉非法组合）
-      result.errors.push(`${c.path}: 情形 ${caseCode(c.reason)} 的裁决「${choice}」没有对应的推送侧实现。`);
+      pushIssue(result, 'no-side-impl', { path: c.path, detail: `${caseCode(c.reason)} / ${choice}` });
     }
 
     // 采用远端：落到本机工作树
@@ -121,7 +122,7 @@ export function createDeliverySide({
           result.both.push({ id: c.id, newSessionId: newId, newPath: newRel });
           log.info('resolve', `远端那一支已导入为新会话 ${newId}。`);
         } else {
-          result.errors.push(`${c.path}: 无法将远端会话导入为新会话（日志无法解析）。`);
+          pushIssue(result, 'import-session-failed', { path: c.path });
           log.error('resolve', `${c.path}: 无法导入远端会话，「两边都留」失败。`);
         }
         continue;
@@ -152,7 +153,7 @@ export function createDeliverySide({
     // 本端优先的那些：重新构造交付提交并推送
     if (forced.size) {
       if (!deliverer) {
-        result.errors.push('没有可用的交付器（deliverer），无法把「本机优先」的裁决交付到远端。');
+        pushIssue(result, 'deliverer-missing');
         return;
       }
       log.step('resolve', '将「本机优先」的条目重新交付至远端');
@@ -172,10 +173,10 @@ export function createDeliverySide({
         commitMessage: cfg.commitMessage,
       };
       const build = await deliverer.deliverWithRetry(log, ctx, () => fetchRemote(log));
-      if (!build.ok) { result.errors.push(build.error || '重新交付失败'); return; }
+      if (!build.ok) { pushIssue(result, 'redeliver-failed', { detail: build.error || '' }); return; }
       if (build.delivered?.length) result.resolved.push({ delivered: build.delivered });
       const stillHeld = (build.plan?.holds || []).length;
-      if (stillHeld) result.errors.push(`还有 ${stillHeld} 项在重新交付时仍无法自动处理`);
+      if (stillHeld) pushIssue(result, 'still-held', { detail: `${stillHeld} 项` });
     }
   }
 
