@@ -107,6 +107,19 @@ chat_sync  action: repair   path: sessions/<slug>/<id>/session.v4.jsonl.zstd
 本插件以 Cordis bundle 形式装在 DSH 的 profile 里，源码仓库是
 <https://github.com/CHARARA97/dsh-session-sync>，包名 `@charara97/dsh-session-sync`。
 
+两种安装方式，任选其一。
+
+**从 npm 装**（发布在 <https://www.npmjs.com/package/@charara97/dsh-session-sync>）：
+
+```sh
+# 在 DSH 的 profile 目录里（<DSH_HOME>/profiles/<profile>）
+pnpm add @charara97/dsh-session-sync
+```
+
+再把包名加进该 profile `package.json` 的 `dsh.profile.bundles`，然后重启 DSH。
+
+**从源码装**：
+
 ```sh
 git clone https://github.com/CHARARA97/dsh-session-sync.git
 ```
@@ -313,6 +326,17 @@ npm run build                   # 只重建 client.js
 | `tests/unit/ports.test.mjs` | 六个端口的方法清单与实际实现逐个对齐 |
 
 「新代码该放哪里」见 [docs/architecture.md](docs/architecture.md) 第 10 节的决策表。
+
+### 发布
+
+```sh
+npm login            # 或提供 NPM_TOKEN
+npm publish          # prepublishOnly 会先跑一遍 npm test（含客户端重建）
+```
+
+`files` 是白名单：只发 `index.js`、`client.js`、`src/`、`locale/`、三个构建脚本、
+`cordis.patch.yml`、`icon.svg` 与三份文档。测试、对拍脚本、`docs/` 不进包。
+变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### 行为等价性对拍（重构/大改后跑一次）
 

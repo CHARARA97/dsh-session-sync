@@ -1,6 +1,6 @@
 {
   "name": "@charara97/dsh-session-sync",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "DSH 会话与工作区文件同步：显式推送/取回、单个或全部会话、逐条判断、部分交付、冲突交由人工裁决。",
   "type": "module",
   "main": "index.js",
@@ -8,7 +8,8 @@
     "build": "node scripts/build-client.mjs",
     "pretest": "node scripts/build-client.mjs",
     "test": "for f in tests/unit/*.test.mjs tests/contract/*.test.mjs tests/integration/*.test.mjs tests/client/*.test.mjs; do if [ -f \"$f\" ]; then echo \"=== $f\"; node \"$f\" || exit 1; fi; done",
-    "parity": "node scripts/parity-real-home.mjs && node scripts/parity-fixture.mjs"
+    "parity": "node scripts/parity-real-home.mjs && node scripts/parity-fixture.mjs",
+    "prepublishOnly": "npm test"
   },
   "icon": "./icon.svg",
   "meta": {
@@ -52,7 +53,9 @@
     "plugin",
     "sync",
     "github",
-    "session"
+    "session",
+    "backup",
+    "multi-machine"
   ],
   "author": "CHARARA97",
   "publishConfig": {
@@ -64,9 +67,13 @@
     "cordis.patch.yml",
     "icon.svg",
     "src/",
-    "scripts/",
     "locale/",
+    "scripts/build-client.mjs",
+    "scripts/bundle-client.mjs",
+    "scripts/client-shell.mjs",
+    "docs/",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ]
 }
