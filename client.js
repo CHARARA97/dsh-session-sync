@@ -520,6 +520,18 @@ const REPO_STATES = Object.freeze({
   uptodate: { code: 'RS-05', label: '本机与远端一致' },
 });
 
+/* ================= 会话来源 ================= */
+
+/**
+ * 会话由谁发起。判据见 `domain/session-origin.js`（唯一判据点）。
+ * 只有两态：用户主动 fork 出来的对话仍属「用户会话」——它是用户发起的分支，
+ * 不是 AI 派生的子代理。
+ */
+const SESSION_ORIGINS = Object.freeze({
+  user: { code: 'OR-01', label: '用户会话' },
+  subagent: { code: 'OR-02', label: '子代理会话' },
+});
+
 /* ================= 会话概览状态 ================= */
 
 /**
@@ -649,6 +661,7 @@ const RUN_SOURCES = Object.freeze({
  */
 const OUTCOME_FAMILIES = Object.freeze({
   repoState: Object.keys(REPO_STATES),
+  sessionOrigin: Object.keys(SESSION_ORIGINS),
   sessionState: Object.keys(SESSION_STATES),
   validationProblem: Object.keys(VALIDATION_PROBLEMS),
   sessionWrite: Object.keys(SESSION_WRITE_MODES),
@@ -680,6 +693,7 @@ exports.errorLabel = errorLabel;
 exports.tallyOutcomes = tallyOutcomes;
 exports.operationOk = operationOk;
 exports.REPO_STATES = REPO_STATES;
+exports.SESSION_ORIGINS = SESSION_ORIGINS;
 exports.SESSION_STATES = SESSION_STATES;
 exports.VALIDATION_PROBLEMS = VALIDATION_PROBLEMS;
 exports.SESSION_WRITE_MODES = SESSION_WRITE_MODES;
@@ -1137,6 +1151,8 @@ function createInitialPanelState({ showSidebar = true } = {}) {
     cfgForm: null,
     cfgMsg: '',
     showCfg: false,
+    // 默认不显示 AI 派生的子代理会话（与 DSH 侧边栏的行为一致）
+    showSubagents: false,
   };
 }
 
@@ -1159,13 +1175,22 @@ function panelReducer(state, action) {
 
 /* ================= 选择器（纯函数） ================= */
 
-/** 会话搜索：标题 / 目录 / id */
+/** 会话搜索：标题 / 目录 / id；默认隐藏子代理会话，打开开关后才参与 */
 function selectFilteredSessions(state) {
+  // 只看服务端下发的 isSubagent，不在客户端比较 origin 枚举字符串
+  const visible = state.showSubagents
+    ? state.sessions
+    : state.sessions.filter((s) => !s.isSubagent);
   const q = state.query.trim().toLowerCase();
-  if (!q) return state.sessions;
-  return state.sessions.filter((s) => (s.title || '').toLowerCase().includes(q)
+  if (!q) return visible;
+  return visible.filter((s) => (s.title || '').toLowerCase().includes(q)
     || (s.cwd || '').toLowerCase().includes(q)
     || (s.id || '').toLowerCase().includes(q));
+}
+
+/** 子代理会话总数（开关上的计数用；不受搜索影响） */
+function countSubagents(sessions) {
+  return sessions.filter((s) => s.isSubagent).length;
 }
 
 /** 会话 → 工作区显示名（没有归属就是「未分组」） */
@@ -1225,6 +1250,7 @@ exports.createInitialPanelState = createInitialPanelState;
 exports.panelSet = panelSet;
 exports.panelReducer = panelReducer;
 exports.selectFilteredSessions = selectFilteredSessions;
+exports.countSubagents = countSubagents;
 exports.workspaceName = workspaceName;
 exports.selectTargetWorkspaces = selectTargetWorkspaces;
 exports.selectFilteredUnits = selectFilteredUnits;
@@ -1789,12 +1815,20 @@ exports.fmtSize = fmtSize;
       "./interfaces/client/components/SessionList.js": (exports, module, __req) => {
 const { h } = __req("./interfaces/client/react.js");
 const { fmtTime, fmtSize } = __req("./interfaces/client/format.js");
+const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
 /**
  * 会话搜索 + 单选列表（范围选「单个会话」时才渲染）。
  * 每行显示标题、工作区 / 时间 / 体积，以及相对远端的状态胶囊。
+ *
+ * 子代理会话（AI 派生的子对话）**默认不显示**：本机 17 个，标题是任务提示词，
+ * 混在主会话里会把真正的选择项淹没。开关打开后照常可选、可搜索。
+ * 判定由宿主端下发（`isSubagent`），这里不比较 `origin` 枚举。
  */
 
-function SessionList({ sessions, query, setQuery, selected, setSelected, wsName }) {
+function SessionList({
+  sessions, query, setQuery, selected, setSelected, wsName,
+  showSubagents, setShowSubagents, subagentCount,
+}) {
   return h('div', { className: 'dcs-sec', style: { marginTop: 4 } },
     h('input', {
       className: 'dcs-in',
@@ -1802,6 +1836,13 @@ function SessionList({ sessions, query, setQuery, selected, setSelected, wsName 
       value: query,
       onChange: (ev) => setQuery(ev.target.value),
     }),
+    subagentCount
+      ? h('div', { style: { marginTop: 6 } }, h(Checkbox, {
+        checked: showSubagents,
+        onChange: setShowSubagents,
+        children: `含 ${subagentCount} 个子代理会话`,
+      }))
+      : null,
     h('div', { className: 'dcs-list' },
       sessions.length === 0
         ? h('div', { className: 'dcs-item', 'data-static': '1' }, h('span', { className: 'dcs-note' }, '无匹配会话'))
@@ -1811,7 +1852,9 @@ function SessionList({ sessions, query, setQuery, selected, setSelected, wsName 
             h('input', { type: 'radio', name: 'dcs-session', checked: on, onChange: () => setSelected([s.id]) }),
             h('div', { className: 'dcs-txt' },
               h('div', { className: 'dcs-t1' }, s.title || '(无标题会话)'),
-              h('div', { className: 'dcs-t2' }, `${wsName(s.workspaceId)} · ${fmtTime(s.mtime)} · ${fmtSize(s.size)}`)),
+              h('div', { className: 'dcs-t2' },
+                `${wsName(s.workspaceId)} · ${fmtTime(s.mtime)} · ${fmtSize(s.size)}`
+                + (s.isSubagent ? ' · 子代理会话' : ''))),
             h('span', { className: 'dcs-pill is-' + s.state }, s.stateLabel || s.state));
         })));
 }
@@ -1831,6 +1874,7 @@ function RunControls({
   direction, setDirection, running,
   scope, setScope, selected, setSelected,
   query, setQuery, sessions, workspaces,
+  showSubagents, setShowSubagents, subagentCount,
 }) {
   const wsName = (id) => workspaceName(workspaces, id);
   return h('div', null,
@@ -1862,7 +1906,10 @@ function RunControls({
         ],
       }),
       scope === 'session'
-        ? h(SessionList, { sessions, query, setQuery, selected, setSelected, wsName })
+        ? h(SessionList, {
+          sessions, query, setQuery, selected, setSelected, wsName,
+          showSubagents, setShowSubagents, subagentCount,
+        })
         : null));
 }
 
@@ -2231,7 +2278,7 @@ const { overlay } = __req("./interfaces/client/store.js");
 const { CSS } = __req("./interfaces/client/styles.js");
 const { usePanelState } = __req("./interfaces/client/state/panel.js");
 const { usePanelActions } = __req("./interfaces/client/state/panel-actions.js");
-const { selectFilteredSessions, selectTargetWorkspaces, selectFilteredUnits, selectCounts, selectBulkChoices, selectRunResult, selectProgressLabel } = __req("./interfaces/client/state/panel-state.js");
+const { selectFilteredSessions, selectTargetWorkspaces, selectFilteredUnits, selectCounts, selectBulkChoices, selectRunResult, selectProgressLabel, countSubagents } = __req("./interfaces/client/state/panel-state.js");
 const { StatusCard } = __req("./interfaces/client/components/StatusCard.js");
 const { RunControls } = __req("./interfaces/client/components/RunControls.js");
 const { UnitTable } = __req("./interfaces/client/components/UnitTable.js");
@@ -2309,6 +2356,18 @@ function SyncPanel({ variant, t }) {
       setQuery: (v) => set('query', v),
       sessions: filtered,
       workspaces: state.workspaces,
+      showSubagents: state.showSubagents,
+      // 关掉开关时清掉已选的子代理：否则界面上看不到它，却会被同步出去
+      setShowSubagents: (v) => {
+        set('showSubagents', v);
+        if (!v) {
+          set('selected', (prev) => prev.filter((id) => {
+            const hit = state.sessions.find((x) => x.id === id);
+            return !hit?.isSubagent;
+          }));
+        }
+      },
+      subagentCount: countSubagents(state.sessions),
     }),
 
     // —— 逐单元状态 ——

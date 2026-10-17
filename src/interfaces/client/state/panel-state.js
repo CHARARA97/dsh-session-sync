@@ -43,6 +43,8 @@ export function createInitialPanelState({ showSidebar = true } = {}) {
     cfgForm: null,
     cfgMsg: '',
     showCfg: false,
+    // 默认不显示 AI 派生的子代理会话（与 DSH 侧边栏的行为一致）
+    showSubagents: false,
   };
 }
 
@@ -65,13 +67,22 @@ export function panelReducer(state, action) {
 
 /* ================= 选择器（纯函数） ================= */
 
-/** 会话搜索：标题 / 目录 / id */
+/** 会话搜索：标题 / 目录 / id；默认隐藏子代理会话，打开开关后才参与 */
 export function selectFilteredSessions(state) {
+  // 只看服务端下发的 isSubagent，不在客户端比较 origin 枚举字符串
+  const visible = state.showSubagents
+    ? state.sessions
+    : state.sessions.filter((s) => !s.isSubagent);
   const q = state.query.trim().toLowerCase();
-  if (!q) return state.sessions;
-  return state.sessions.filter((s) => (s.title || '').toLowerCase().includes(q)
+  if (!q) return visible;
+  return visible.filter((s) => (s.title || '').toLowerCase().includes(q)
     || (s.cwd || '').toLowerCase().includes(q)
     || (s.id || '').toLowerCase().includes(q));
+}
+
+/** 子代理会话总数（开关上的计数用；不受搜索影响） */
+export function countSubagents(sessions) {
+  return sessions.filter((s) => s.isSubagent).length;
 }
 
 /** 会话 → 工作区显示名（没有归属就是「未分组」） */

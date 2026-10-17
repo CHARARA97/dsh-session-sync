@@ -20,6 +20,7 @@ import {
   selectRunResult,
   selectProgressLabel,
   workspaceName,
+  countSubagents,
 } from '../../src/interfaces/client/state/panel-state.js';
 
 const results = [];
@@ -169,6 +170,30 @@ async function main() {
     assert.equal(selectProgressLabel(s), '过程（进行中）');
     s.runSummary = { result: { pushed: [{ repo: 'main' }] } };
     assert.deepEqual(selectRunResult(s), { pushed: [{ repo: 'main' }] });
+  });
+
+  await step('会话选择：子代理默认不显示，打开开关后才参与（搜索行为不变）', () => {
+    const sessions = [
+      { id: 'a', title: '插件架构梳理', cwd: '/w', isSubagent: false },
+      { id: 'b', title: 'You are implementing a Chrome extension', cwd: '/w', isSubagent: true },
+      { id: 'c', title: '另一个主会话', cwd: '/w', isSubagent: false },
+    ];
+    const base = { sessions, query: '', showSubagents: false };
+
+    assert.deepEqual(selectFilteredSessions(base).map((x) => x.id), ['a', 'c'], '默认应隐藏子代理');
+    assert.deepEqual(
+      selectFilteredSessions({ ...base, showSubagents: true }).map((x) => x.id),
+      ['a', 'b', 'c'], '打开开关后应全部可见');
+
+    // 搜索叠加在开关之上，两者互不干扰
+    assert.deepEqual(selectFilteredSessions({ ...base, query: '架构' }).map((x) => x.id), ['a']);
+    assert.deepEqual(
+      selectFilteredSessions({ ...base, showSubagents: true, query: 'Chrome' }).map((x) => x.id),
+      ['b'], '打开开关后应能搜到子代理');
+
+    // 开关上的计数不受搜索影响
+    assert.equal(countSubagents(sessions), 1);
+    assert.equal(countSubagents([]), 0);
   });
 
   const failed = results.filter((r) => r[0] === 'fail');

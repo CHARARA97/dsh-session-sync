@@ -23,6 +23,7 @@ import {
   selectBulkChoices,
   selectRunResult,
   selectProgressLabel,
+  countSubagents,
 } from '../state/panel-state.js';
 import { StatusCard } from './StatusCard.js';
 import { RunControls } from './RunControls.js';
@@ -89,6 +90,18 @@ export function SyncPanel({ variant, t }) {
       setQuery: (v) => set('query', v),
       sessions: filtered,
       workspaces: state.workspaces,
+      showSubagents: state.showSubagents,
+      // 关掉开关时清掉已选的子代理：否则界面上看不到它，却会被同步出去
+      setShowSubagents: (v) => {
+        set('showSubagents', v);
+        if (!v) {
+          set('selected', (prev) => prev.filter((id) => {
+            const hit = state.sessions.find((x) => x.id === id);
+            return !hit?.isSubagent;
+          }));
+        }
+      },
+      subagentCount: countSubagents(state.sessions),
     }),
 
     // —— 逐单元状态 ——

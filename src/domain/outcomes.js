@@ -123,6 +123,18 @@ export const REPO_STATES = Object.freeze({
   uptodate: { code: 'RS-05', label: '本机与远端一致' },
 });
 
+/* ================= 会话来源 ================= */
+
+/**
+ * 会话由谁发起。判据见 `domain/session-origin.js`（唯一判据点）。
+ * 只有两态：用户主动 fork 出来的对话仍属「用户会话」——它是用户发起的分支，
+ * 不是 AI 派生的子代理。
+ */
+export const SESSION_ORIGINS = Object.freeze({
+  user: { code: 'OR-01', label: '用户会话' },
+  subagent: { code: 'OR-02', label: '子代理会话' },
+});
+
 /* ================= 会话概览状态 ================= */
 
 /**
@@ -252,6 +264,7 @@ export const RUN_SOURCES = Object.freeze({
  */
 export const OUTCOME_FAMILIES = Object.freeze({
   repoState: Object.keys(REPO_STATES),
+  sessionOrigin: Object.keys(SESSION_ORIGINS),
   sessionState: Object.keys(SESSION_STATES),
   validationProblem: Object.keys(VALIDATION_PROBLEMS),
   sessionWrite: Object.keys(SESSION_WRITE_MODES),

@@ -83,6 +83,11 @@ export function createHostPort({ home, fs, zstd }) {
             mtime: st.mtimeMs,
             cwd: header && typeof header.cwd === 'string' ? header.cwd : '',
             headerOk: Boolean(header),
+            // 会话来源的原始字段：适配器只搬运，判定与文案由 app 层负责
+            //（`origin` 只有 'subagent' 一个取值；`parentSession` 是 fork 血统）
+            origin: header && typeof header.origin === 'string' ? header.origin : '',
+            delegationDepth: header && Number.isInteger(header.delegationDepth) ? header.delegationDepth : 0,
+            parentSession: header && typeof header.parentSession === 'string' ? header.parentSession : '',
           });
         }
       }

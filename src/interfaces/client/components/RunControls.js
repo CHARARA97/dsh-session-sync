@@ -10,6 +10,7 @@ export function RunControls({
   direction, setDirection, running,
   scope, setScope, selected, setSelected,
   query, setQuery, sessions, workspaces,
+  showSubagents, setShowSubagents, subagentCount,
 }) {
   const wsName = (id) => workspaceName(workspaces, id);
   return h('div', null,
@@ -41,6 +42,9 @@ export function RunControls({
         ],
       }),
       scope === 'session'
-        ? h(SessionList, { sessions, query, setQuery, selected, setSelected, wsName })
+        ? h(SessionList, {
+          sessions, query, setQuery, selected, setSelected, wsName,
+          showSubagents, setShowSubagents, subagentCount,
+        })
         : null));
 }

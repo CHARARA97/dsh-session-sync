@@ -17,7 +17,8 @@ import { isSessionLogRel, sessionIdOfPath, sessionCacheIdOf } from '../shared/ds
 import { readSnapshot } from './snapshot.js';
 import { remoteTree, localBlobShas } from './git.js';
 import { pendingPathSet, pathIsMuted, decisionMap } from './prefs.js';
-import { REPO_STATES, SESSION_STATES, labelOf } from '../domain/outcomes.js';
+import { REPO_STATES, SESSION_STATES, SESSION_ORIGINS, labelOf } from '../domain/outcomes.js';
+import { originOf, isSubagent } from '../domain/session-origin.js';
 
 const MAIN_REPO = 'main';
 
@@ -204,6 +205,7 @@ export function createStatus({ git, fs, stores, host, home, userHome, getRunStat
         if (remoteSha && sha && remoteSha === sha) state = 'same';
         else if (remoteSha && sha) state = 'differs';
         else if (remoteSha) state = 'remote-only';
+        const origin = originOf(s);
         return {
           id: s.id,
           title: s.title || '',
@@ -216,8 +218,24 @@ export function createStatus({ git, fs, stores, host, home, userHome, getRunStat
           state,
           // 文案随载荷下发，客户端只渲染（以前这里只有 state，中文写在客户端）
           stateLabel: labelOf(SESSION_STATES, state),
+          // 会话来源：判据在 domain/session-origin.js，文案在这里翻译一次，
+          // 客户端只按 isSubagent 过滤，不再比较枚举字符串
+          origin,
+          originLabel: labelOf(SESSION_ORIGINS, origin),
+          isSubagent: isSubagent(s),
+          parentSession: s.parentSession || null,
         };
       });
+
+      // 子代理会话的工作区归属继承父会话：DSH 的工作区记录只登记父会话 id，
+      // 子代理自己的 id 不在其中（本机实测 0/17），不补就会全部显示「未分组」。
+      {
+        const byId = new Map(out.sessions.map((x) => [x.id, x]));
+        for (const x of out.sessions) {
+          if (!x.isSubagent || x.workspaceId || !x.parentSession) continue;
+          x.workspaceId = byId.get(x.parentSession)?.workspaceId || null;
+        }
+      }
       out.localSessionCount = local.length;
       out.remoteSessionCount = [...remoteFiles.keys()].filter((p) => isSessionLogRel(p)).length;
 
