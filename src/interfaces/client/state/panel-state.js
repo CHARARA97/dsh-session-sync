@@ -10,6 +10,7 @@
  * 组件层（state/panel.js）只负责把这两样接到 React 上。
  */
 import { optionsFor, BULK_LABEL } from '../conflict-options.js';
+import { ARCHIVE_FILTERS } from '../../../domain/outcomes.js';
 
 /** 面板的全部状态字段与初值（showSidebar 由调用方从本机偏好注入） */
 export function createInitialPanelState({ showSidebar = true } = {}) {
@@ -45,6 +46,8 @@ export function createInitialPanelState({ showSidebar = true } = {}) {
     showCfg: false,
     // 默认不显示 AI 派生的子代理会话（与 DSH 侧边栏的行为一致）
     showSubagents: false,
+    // 已归档会话的显隐，三选一；默认「隐藏已归档」与 DSH 侧边栏一致
+    archiveFilter: 'hide',
   };
 }
 
@@ -67,12 +70,28 @@ export function panelReducer(state, action) {
 
 /* ================= 选择器（纯函数） ================= */
 
-/** 会话搜索：标题 / 目录 / id；默认隐藏子代理会话，打开开关后才参与 */
+/** 归档三选一的选项：值与文案都取自登记表，客户端不自己起名 */
+export function selectArchiveOptions() {
+  return Object.entries(ARCHIVE_FILTERS).map(([value, spec]) => ({ value, label: spec.label }));
+}
+
+/** 按归档筛选规则判断一个会话是否可见 */
+function keepByArchive(session, filter) {
+  if (filter === 'only') return Boolean(session.archived);
+  if (filter === 'all') return true;
+  return !session.archived; // hide（默认）
+}
+
+/**
+ * 会话搜索：标题 / 目录 / id。
+ * 三个条件是**正交**的：归档筛选 → 子代理开关 → 搜索词；顺序不影响结果，
+ * 但只在这一处组合 —— "哪些会话能出现在选择窗口里"只能有一个答案。
+ */
 export function selectFilteredSessions(state) {
-  // 只看服务端下发的 isSubagent，不在客户端比较 origin 枚举字符串
-  const visible = state.showSubagents
-    ? state.sessions
-    : state.sessions.filter((s) => !s.isSubagent);
+  const filter = state.archiveFilter || 'hide';
+  // 只看服务端下发的 isSubagent / archived，不在客户端比较枚举字符串
+  let visible = state.sessions.filter((s) => keepByArchive(s, filter));
+  if (!state.showSubagents) visible = visible.filter((s) => !s.isSubagent);
   const q = state.query.trim().toLowerCase();
   if (!q) return visible;
   return visible.filter((s) => (s.title || '').toLowerCase().includes(q)
@@ -80,9 +99,14 @@ export function selectFilteredSessions(state) {
     || (s.id || '').toLowerCase().includes(q));
 }
 
-/** 子代理会话总数（开关上的计数用；不受搜索影响） */
+/** 子代理会话总数（开关上的计数用；不受搜索与归档筛选影响） */
 export function countSubagents(sessions) {
   return sessions.filter((s) => s.isSubagent).length;
+}
+
+/** 已归档会话总数（说明用；不受搜索与子代理开关影响） */
+export function countArchived(sessions) {
+  return sessions.filter((s) => s.archived).length;
 }
 
 /** 会话 → 工作区显示名（没有归属就是「未分组」） */

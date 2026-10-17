@@ -9,10 +9,12 @@
 import { h } from '../react.js';
 import { fmtTime, fmtSize } from '../format.js';
 import { Checkbox } from './Checkbox.js';
+import { Segmented } from './Segmented.js';
 
 export function SessionList({
   sessions, query, setQuery, selected, setSelected, wsName,
   showSubagents, setShowSubagents, subagentCount,
+  archiveFilter, setArchiveFilter, archiveOptions, archivedCount,
 }) {
   return h('div', { className: 'dcs-sec', style: { marginTop: 4 } },
     h('input', {
@@ -21,6 +23,15 @@ export function SessionList({
       value: query,
       onChange: (ev) => setQuery(ev.target.value),
     }),
+    // 归档三选一：选项与文案都来自宿主端登记表（与 DSH 侧边栏逐项对应）
+    h('div', { style: { marginTop: 6 } }, h(Segmented, {
+      value: archiveFilter,
+      onChange: setArchiveFilter,
+      options: archiveOptions,
+    })),
+    archivedCount
+      ? h('div', { className: 'dcs-note', style: { marginTop: 2 } }, `本机已归档 ${archivedCount} 个会话`)
+      : null,
     subagentCount
       ? h('div', { style: { marginTop: 6 } }, h(Checkbox, {
         checked: showSubagents,
@@ -39,7 +50,8 @@ export function SessionList({
               h('div', { className: 'dcs-t1' }, s.title || '(无标题会话)'),
               h('div', { className: 'dcs-t2' },
                 `${wsName(s.workspaceId)} · ${fmtTime(s.mtime)} · ${fmtSize(s.size)}`
-                + (s.isSubagent ? ' · 子代理会话' : ''))),
+                + (s.isSubagent ? ' · 子代理会话' : '')
+                + (s.archived ? ' · 已归档' : ''))),
             h('span', { className: 'dcs-pill is-' + s.state }, s.stateLabel || s.state));
         })));
 }

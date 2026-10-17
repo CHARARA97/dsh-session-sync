@@ -11,6 +11,7 @@ export function RunControls({
   scope, setScope, selected, setSelected,
   query, setQuery, sessions, workspaces,
   showSubagents, setShowSubagents, subagentCount,
+  archiveFilter, setArchiveFilter, archiveOptions, archivedCount,
 }) {
   const wsName = (id) => workspaceName(workspaces, id);
   return h('div', null,
@@ -45,6 +46,7 @@ export function RunControls({
         ? h(SessionList, {
           sessions, query, setQuery, selected, setSelected, wsName,
           showSubagents, setShowSubagents, subagentCount,
+          archiveFilter, setArchiveFilter, archiveOptions, archivedCount,
         })
         : null));
 }

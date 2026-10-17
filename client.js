@@ -251,6 +251,8 @@ const CSS = `
 .dcs-item[data-static="1"]{cursor:default}
 .dcs-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dcs-item[data-on="1"]{background:var(--dsw-alias-interactive-bg-active)}
+/* 已归档行置灰：与 DSH 侧边栏一致，提示"它平时不在侧栏里" */
+.dcs-item[data-archived="1"] .dcs-t1,.dcs-item[data-archived="1"] .dcs-t2{opacity:.55}
 .dcs-item input[type=radio],.dcs-item input[type=checkbox]{margin-top:2px;flex:0 0 auto;width:16px;height:16px;accent-color:var(--dsw-alias-brand-primary)}
 .dcs-txt{flex:1;min-width:0}
 .dcs-t1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}
@@ -532,6 +534,19 @@ const SESSION_ORIGINS = Object.freeze({
   subagent: { code: 'OR-02', label: '子代理会话' },
 });
 
+/* ================= 已归档会话的视图筛选 ================= */
+
+/**
+ * 「单个会话」选择窗口对已归档会话的显隐，三选一。
+ * 与 DSH 侧边栏的视图选项逐项对应（官方默认就是「隐藏已归档」）。
+ * 归档状态本身是**共享数据**（随主数据同步），而"是否显示"是本机偏好。
+ */
+const ARCHIVE_FILTERS = Object.freeze({
+  hide: { code: 'AR-01', label: '隐藏已归档' },
+  all: { code: 'AR-02', label: '全部对话' },
+  only: { code: 'AR-03', label: '仅显示已归档' },
+});
+
 /* ================= 会话概览状态 ================= */
 
 /**
@@ -662,6 +677,7 @@ const RUN_SOURCES = Object.freeze({
 const OUTCOME_FAMILIES = Object.freeze({
   repoState: Object.keys(REPO_STATES),
   sessionOrigin: Object.keys(SESSION_ORIGINS),
+  archiveFilter: Object.keys(ARCHIVE_FILTERS),
   sessionState: Object.keys(SESSION_STATES),
   validationProblem: Object.keys(VALIDATION_PROBLEMS),
   sessionWrite: Object.keys(SESSION_WRITE_MODES),
@@ -694,6 +710,7 @@ exports.tallyOutcomes = tallyOutcomes;
 exports.operationOk = operationOk;
 exports.REPO_STATES = REPO_STATES;
 exports.SESSION_ORIGINS = SESSION_ORIGINS;
+exports.ARCHIVE_FILTERS = ARCHIVE_FILTERS;
 exports.SESSION_STATES = SESSION_STATES;
 exports.VALIDATION_PROBLEMS = VALIDATION_PROBLEMS;
 exports.SESSION_WRITE_MODES = SESSION_WRITE_MODES;
@@ -1107,6 +1124,7 @@ exports.isRepairableReason = isRepairableReason;
       },
       "./interfaces/client/state/panel-state.js": (exports, module, __req) => {
 const { optionsFor, BULK_LABEL } = __req("./interfaces/client/conflict-options.js");
+const { ARCHIVE_FILTERS } = __req("./domain/outcomes.js");
 /**
  * 面板状态的**纯逻辑**（不 import react，可直接单测：tests/client/panel-state.test.mjs）。
  *
@@ -1153,6 +1171,8 @@ function createInitialPanelState({ showSidebar = true } = {}) {
     showCfg: false,
     // 默认不显示 AI 派生的子代理会话（与 DSH 侧边栏的行为一致）
     showSubagents: false,
+    // 已归档会话的显隐，三选一；默认「隐藏已归档」与 DSH 侧边栏一致
+    archiveFilter: 'hide',
   };
 }
 
@@ -1175,12 +1195,28 @@ function panelReducer(state, action) {
 
 /* ================= 选择器（纯函数） ================= */
 
-/** 会话搜索：标题 / 目录 / id；默认隐藏子代理会话，打开开关后才参与 */
+/** 归档三选一的选项：值与文案都取自登记表，客户端不自己起名 */
+function selectArchiveOptions() {
+  return Object.entries(ARCHIVE_FILTERS).map(([value, spec]) => ({ value, label: spec.label }));
+}
+
+/** 按归档筛选规则判断一个会话是否可见 */
+function keepByArchive(session, filter) {
+  if (filter === 'only') return Boolean(session.archived);
+  if (filter === 'all') return true;
+  return !session.archived; // hide（默认）
+}
+
+/**
+ * 会话搜索：标题 / 目录 / id。
+ * 三个条件是**正交**的：归档筛选 → 子代理开关 → 搜索词；顺序不影响结果，
+ * 但只在这一处组合 —— "哪些会话能出现在选择窗口里"只能有一个答案。
+ */
 function selectFilteredSessions(state) {
-  // 只看服务端下发的 isSubagent，不在客户端比较 origin 枚举字符串
-  const visible = state.showSubagents
-    ? state.sessions
-    : state.sessions.filter((s) => !s.isSubagent);
+  const filter = state.archiveFilter || 'hide';
+  // 只看服务端下发的 isSubagent / archived，不在客户端比较枚举字符串
+  let visible = state.sessions.filter((s) => keepByArchive(s, filter));
+  if (!state.showSubagents) visible = visible.filter((s) => !s.isSubagent);
   const q = state.query.trim().toLowerCase();
   if (!q) return visible;
   return visible.filter((s) => (s.title || '').toLowerCase().includes(q)
@@ -1188,9 +1224,14 @@ function selectFilteredSessions(state) {
     || (s.id || '').toLowerCase().includes(q));
 }
 
-/** 子代理会话总数（开关上的计数用；不受搜索影响） */
+/** 子代理会话总数（开关上的计数用；不受搜索与归档筛选影响） */
 function countSubagents(sessions) {
   return sessions.filter((s) => s.isSubagent).length;
+}
+
+/** 已归档会话总数（说明用；不受搜索与子代理开关影响） */
+function countArchived(sessions) {
+  return sessions.filter((s) => s.archived).length;
 }
 
 /** 会话 → 工作区显示名（没有归属就是「未分组」） */
@@ -1249,8 +1290,10 @@ function selectProgressLabel(state) {
 exports.createInitialPanelState = createInitialPanelState;
 exports.panelSet = panelSet;
 exports.panelReducer = panelReducer;
+exports.selectArchiveOptions = selectArchiveOptions;
 exports.selectFilteredSessions = selectFilteredSessions;
 exports.countSubagents = countSubagents;
+exports.countArchived = countArchived;
 exports.workspaceName = workspaceName;
 exports.selectTargetWorkspaces = selectTargetWorkspaces;
 exports.selectFilteredUnits = selectFilteredUnits;
@@ -1816,6 +1859,7 @@ exports.fmtSize = fmtSize;
 const { h } = __req("./interfaces/client/react.js");
 const { fmtTime, fmtSize } = __req("./interfaces/client/format.js");
 const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
+const { Segmented } = __req("./interfaces/client/components/Segmented.js");
 /**
  * 会话搜索 + 单选列表（范围选「单个会话」时才渲染）。
  * 每行显示标题、工作区 / 时间 / 体积，以及相对远端的状态胶囊。
@@ -1828,6 +1872,7 @@ const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
 function SessionList({
   sessions, query, setQuery, selected, setSelected, wsName,
   showSubagents, setShowSubagents, subagentCount,
+  archiveFilter, setArchiveFilter, archiveOptions, archivedCount,
 }) {
   return h('div', { className: 'dcs-sec', style: { marginTop: 4 } },
     h('input', {
@@ -1836,6 +1881,15 @@ function SessionList({
       value: query,
       onChange: (ev) => setQuery(ev.target.value),
     }),
+    // 归档三选一：选项与文案都来自宿主端登记表（与 DSH 侧边栏逐项对应）
+    h('div', { style: { marginTop: 6 } }, h(Segmented, {
+      value: archiveFilter,
+      onChange: setArchiveFilter,
+      options: archiveOptions,
+    })),
+    archivedCount
+      ? h('div', { className: 'dcs-note', style: { marginTop: 2 } }, `本机已归档 ${archivedCount} 个会话`)
+      : null,
     subagentCount
       ? h('div', { style: { marginTop: 6 } }, h(Checkbox, {
         checked: showSubagents,
@@ -1854,7 +1908,8 @@ function SessionList({
               h('div', { className: 'dcs-t1' }, s.title || '(无标题会话)'),
               h('div', { className: 'dcs-t2' },
                 `${wsName(s.workspaceId)} · ${fmtTime(s.mtime)} · ${fmtSize(s.size)}`
-                + (s.isSubagent ? ' · 子代理会话' : ''))),
+                + (s.isSubagent ? ' · 子代理会话' : '')
+                + (s.archived ? ' · 已归档' : ''))),
             h('span', { className: 'dcs-pill is-' + s.state }, s.stateLabel || s.state));
         })));
 }
@@ -1875,6 +1930,7 @@ function RunControls({
   scope, setScope, selected, setSelected,
   query, setQuery, sessions, workspaces,
   showSubagents, setShowSubagents, subagentCount,
+  archiveFilter, setArchiveFilter, archiveOptions, archivedCount,
 }) {
   const wsName = (id) => workspaceName(workspaces, id);
   return h('div', null,
@@ -1909,6 +1965,7 @@ function RunControls({
         ? h(SessionList, {
           sessions, query, setQuery, selected, setSelected, wsName,
           showSubagents, setShowSubagents, subagentCount,
+          archiveFilter, setArchiveFilter, archiveOptions, archivedCount,
         })
         : null));
 }
@@ -2278,7 +2335,7 @@ const { overlay } = __req("./interfaces/client/store.js");
 const { CSS } = __req("./interfaces/client/styles.js");
 const { usePanelState } = __req("./interfaces/client/state/panel.js");
 const { usePanelActions } = __req("./interfaces/client/state/panel-actions.js");
-const { selectFilteredSessions, selectTargetWorkspaces, selectFilteredUnits, selectCounts, selectBulkChoices, selectRunResult, selectProgressLabel, countSubagents } = __req("./interfaces/client/state/panel-state.js");
+const { selectFilteredSessions, selectTargetWorkspaces, selectFilteredUnits, selectCounts, selectBulkChoices, selectRunResult, selectProgressLabel, countSubagents, countArchived, selectArchiveOptions } = __req("./interfaces/client/state/panel-state.js");
 const { StatusCard } = __req("./interfaces/client/components/StatusCard.js");
 const { RunControls } = __req("./interfaces/client/components/RunControls.js");
 const { UnitTable } = __req("./interfaces/client/components/UnitTable.js");
@@ -2368,6 +2425,10 @@ function SyncPanel({ variant, t }) {
         }
       },
       subagentCount: countSubagents(state.sessions),
+      archiveFilter: state.archiveFilter,
+      setArchiveFilter: (v) => set('archiveFilter', v),
+      archiveOptions: selectArchiveOptions(),
+      archivedCount: countArchived(state.sessions),
     }),
 
     // —— 逐单元状态 ——

@@ -21,6 +21,8 @@ import {
   selectProgressLabel,
   workspaceName,
   countSubagents,
+  countArchived,
+  selectArchiveOptions,
 } from '../../src/interfaces/client/state/panel-state.js';
 
 const results = [];
@@ -194,6 +196,32 @@ async function main() {
     // 开关上的计数不受搜索影响
     assert.equal(countSubagents(sessions), 1);
     assert.equal(countSubagents([]), 0);
+  });
+
+  await step('会话选择：归档三选一，且与子代理开关、搜索正交', () => {
+    const sessions = [
+      { id: 'a', title: '活跃主会话', isSubagent: false, archived: false },
+      { id: 'b', title: '已归档主会话', isSubagent: false, archived: true },
+      { id: 'c', title: '子代理任务', isSubagent: true, archived: false },
+    ];
+    const ids = (state) => selectFilteredSessions({ sessions, query: '', showSubagents: false, ...state }).map((x) => x.id);
+
+    assert.deepEqual(ids({ archiveFilter: 'hide' }), ['a'], '默认隐藏已归档');
+    assert.deepEqual(ids({ archiveFilter: 'all' }), ['a', 'b'], '全部对话含已归档，但仍不含子代理');
+    assert.deepEqual(ids({ archiveFilter: 'only' }), ['b'], '仅显示已归档');
+
+    // 两个维度正交：子代理全部未归档，所以开子代理开关后仍看不到归档
+    assert.deepEqual(ids({ archiveFilter: 'all', showSubagents: true }), ['a', 'b', 'c']);
+    assert.deepEqual(ids({ archiveFilter: 'only', showSubagents: true }), ['b']);
+
+    // 搜索叠加在两者之上
+    assert.deepEqual(ids({ archiveFilter: 'only', query: '归档' }), ['b']);
+
+    // 计数与选项都来自同一份数据/登记表
+    assert.equal(countArchived(sessions), 1);
+    assert.equal(countArchived([]), 0);
+    assert.deepEqual(selectArchiveOptions().map((o) => o.value), ['hide', 'all', 'only']);
+    assert.ok(selectArchiveOptions().every((o) => /[\u4e00-\u9fa5]/.test(o.label)), '选项文案应是中文');
   });
 
   const failed = results.filter((r) => r[0] === 'fail');

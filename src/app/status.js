@@ -198,6 +198,9 @@ export function createStatus({ git, fs, stores, host, home, userHome, getRunStat
       const shas = await localBlobShas(g, home, local.map((s) => s.relLog), (p) => fs.exists(p));
       const remoteFiles = out.repo.remoteHead ? (await remoteTree(g, cfg.branch)).files : new Map();
 
+      // 归档集合只在会话列表这一处用到；解析失败时为空集（多显示，不误藏）
+      const archivedIds = host.archivedSessionIds();
+
       out.sessions = local.map((s) => {
         const sha = shas.get(s.relLog) || null;
         const remoteSha = remoteFiles.get(s.relLog) || null;
@@ -224,6 +227,8 @@ export function createStatus({ git, fs, stores, host, home, userHome, getRunStat
           originLabel: labelOf(SESSION_ORIGINS, origin),
           isSubagent: isSubagent(s),
           parentSession: s.parentSession || null,
+          // 已归档：集合成员关系，不需要判据函数
+          archived: archivedIds.has(s.id),
         };
       });
 

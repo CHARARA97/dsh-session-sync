@@ -390,6 +390,7 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
 | 裁决失败提示里的中文 | `RE-0x` | `RESOLVE_ERRORS` → `app/conflicts/issues.js` 的 `pushIssue` 调用点 |
 | 对齐结果 / 强制覆盖方向 | `AL-0x` / `FM-0x` | `ALIGN_OUTCOMES` / `FORCE_MODES` |
 | 会话列表里"子代理会话"为什么不显示 | `OR-02` | `SESSION_ORIGINS` → `domain/session-origin.js` 的 `originOf()`（唯一判据）→ `panel-state.js` 的 `selectFilteredSessions()`（唯一过滤点） |
+| 会话列表里"已归档会话"为什么不显示 | `AR-01` | `ARCHIVE_FILTERS` → `workspace.json` 的 `global.archivedSessionIds`（数据唯一来源）→ `status().sessions[].archived` → `selectFilteredSessions()` |
 | 冲突卡片上说"远端已删除，本机已修改" | 卡片副标题里的 `CC-13` | `src/domain/cases.js` 里那一条 → `options` / `effect` → 两侧唯一实现 |
 | 过程日志里"…停手等裁决（divergent-session-history）" | `CC-01` | 同上 |
 | 日志里"本机日志被改回更旧的版本" | `shorter`（`verifyAfterWrite`） | `domain/session-guard.js` 的 `verifyAfterWrite` |

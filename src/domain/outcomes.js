@@ -135,6 +135,19 @@ export const SESSION_ORIGINS = Object.freeze({
   subagent: { code: 'OR-02', label: '子代理会话' },
 });
 
+/* ================= 已归档会话的视图筛选 ================= */
+
+/**
+ * 「单个会话」选择窗口对已归档会话的显隐，三选一。
+ * 与 DSH 侧边栏的视图选项逐项对应（官方默认就是「隐藏已归档」）。
+ * 归档状态本身是**共享数据**（随主数据同步），而"是否显示"是本机偏好。
+ */
+export const ARCHIVE_FILTERS = Object.freeze({
+  hide: { code: 'AR-01', label: '隐藏已归档' },
+  all: { code: 'AR-02', label: '全部对话' },
+  only: { code: 'AR-03', label: '仅显示已归档' },
+});
+
 /* ================= 会话概览状态 ================= */
 
 /**
@@ -265,6 +278,7 @@ export const RUN_SOURCES = Object.freeze({
 export const OUTCOME_FAMILIES = Object.freeze({
   repoState: Object.keys(REPO_STATES),
   sessionOrigin: Object.keys(SESSION_ORIGINS),
+  archiveFilter: Object.keys(ARCHIVE_FILTERS),
   sessionState: Object.keys(SESSION_STATES),
   validationProblem: Object.keys(VALIDATION_PROBLEMS),
   sessionWrite: Object.keys(SESSION_WRITE_MODES),

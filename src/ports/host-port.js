@@ -9,7 +9,9 @@
  *  - 会话目录名不一定带 `session-` 前缀，**表头行里的 id 才是权威**；
  *  - 一个会话目录里可能同时有 `session.jsonl.zstd` 与 `session.v4.jsonl.zstd`，取版本最高者；
  *  - 工作区登记表是 `storages/workspace.json` 的 `tables.workspaces[id] = { path, title, sessionIds }`，
- *    它**随仓库同步**（所以另一台机器能自动认出工作区）。
+ *    它**随仓库同步**（所以另一台机器能自动认出工作区）；
+ *  - 已归档的会话在同一个文件的 `global.archivedSessionIds`（**全局集合**，不是每会话一个布尔）；
+ *    归档不删日志、不改工作区成员关系，但它也随主数据同步。
  *
  * @typedef {{id:string, slug:string, dirName:string, relDir:string, relLog:string,
  *            absLog:string, size:number, mtime:number, cwd:string, headerOk:boolean}} LocalSession
@@ -20,6 +22,7 @@
  * @property {(id:string) => string} readSessionTitle
  * @property {(id:string) => string} projCachePath
  * @property {() => WorkspaceRecord[]} workspaceRecords
+ * @property {() => Set<string>} archivedSessionIds     已归档的会话 id 集合
  * @property {() => Map<string,string>} sessionToWorkspace      sessionId → workspaceId
  * @property {(wsId:string) => string} workspaceGitDir          <HOME>/workspace-repos/<id>.git
  */
@@ -27,7 +30,7 @@
 /** 端口必须实现的方法名；由 tests/unit/ports.test.mjs 断言。 */
 export const HOST_PORT_METHODS = [
   'listSessions', 'readSessionTitle', 'projCachePath',
-  'workspaceRecords', 'sessionToWorkspace', 'workspaceGitDir',
+  'workspaceRecords', 'archivedSessionIds', 'sessionToWorkspace', 'workspaceGitDir',
 ];
 
 export {};

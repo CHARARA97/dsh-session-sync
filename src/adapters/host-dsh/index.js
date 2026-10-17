@@ -119,6 +119,21 @@ export function createHostPort({ home, fs, zstd }) {
 
     projCachePath(id) { return path.join(home, projCacheRel(id)); },
 
+    /**
+     * 已归档的会话 id 集合。
+     * 数据源是 `storages/workspace.json` 的 `global.archivedSessionIds`（全局集合）。
+     * 归档**不删日志**，所以这些会话仍是同步单元，只是宿主侧边栏默认不显示。
+     * 解析失败一律当作"没有归档"——宁可多显示，不可把会话藏起来。
+     */
+    archivedSessionIds() {
+      const text = fs.readText(path.join(home, 'storages', 'workspace.json'));
+      if (text === null) return new Set();
+      try {
+        const list = JSON.parse(text)?.global?.archivedSessionIds;
+        return new Set(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []);
+      } catch { return new Set(); }
+    },
+
     /** 工作区登记表（storages/workspace.json） */
     workspaceRecords() {
       const text = fs.readText(path.join(home, 'storages', 'workspace.json'));

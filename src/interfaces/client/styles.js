@@ -86,6 +86,8 @@ export const CSS = `
 .dcs-item[data-static="1"]{cursor:default}
 .dcs-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dcs-item[data-on="1"]{background:var(--dsw-alias-interactive-bg-active)}
+/* 已归档行置灰：与 DSH 侧边栏一致，提示"它平时不在侧栏里" */
+.dcs-item[data-archived="1"] .dcs-t1,.dcs-item[data-archived="1"] .dcs-t2{opacity:.55}
 .dcs-item input[type=radio],.dcs-item input[type=checkbox]{margin-top:2px;flex:0 0 auto;width:16px;height:16px;accent-color:var(--dsw-alias-brand-primary)}
 .dcs-txt{flex:1;min-width:0}
 .dcs-t1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}

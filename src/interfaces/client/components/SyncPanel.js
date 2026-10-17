@@ -24,6 +24,8 @@ import {
   selectRunResult,
   selectProgressLabel,
   countSubagents,
+  countArchived,
+  selectArchiveOptions,
 } from '../state/panel-state.js';
 import { StatusCard } from './StatusCard.js';
 import { RunControls } from './RunControls.js';
@@ -102,6 +104,10 @@ export function SyncPanel({ variant, t }) {
         }
       },
       subagentCount: countSubagents(state.sessions),
+      archiveFilter: state.archiveFilter,
+      setArchiveFilter: (v) => set('archiveFilter', v),
+      archiveOptions: selectArchiveOptions(),
+      archivedCount: countArchived(state.sessions),
     }),
 
     // —— 逐单元状态 ——
