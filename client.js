@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory: (require) => {
     // —— 模块表（拓扑序：依赖在前，产物确定性） ——
     const __modules = {
-      "./react.js": (exports, module, __req) => {
+      "./interfaces/client/react.js": (exports, module, __req) => {
 const React = require("react");
 /**
  * 与宿主 react 的唯一接触面。
@@ -36,7 +36,7 @@ exports.useMemo = useMemo;
 exports.useCallback = useCallback;
 exports.useEffect = useEffect;
       },
-      "./api.js": (exports, module, __req) => {
+      "./interfaces/client/api.js": (exports, module, __req) => {
 /**
  * 后端 HTTP 接口的唯一落点：API 前缀 + 两个极薄的 JSON 封装。
  *
@@ -63,8 +63,8 @@ async function jpost(p, body) {
 exports.jget = jget;
 exports.jpost = jpost;
       },
-      "./store.js": (exports, module, __req) => {
-const { useState, useEffect } = __req("./react.js");
+      "./interfaces/client/store.js": (exports, module, __req) => {
+const { useState, useEffect } = __req("./interfaces/client/react.js");
 /**
  * 跨槽位共享状态。
  *
@@ -99,8 +99,8 @@ exports.overlay = overlay;
 exports.sidebarPref = sidebarPref;
 exports.useStore = useStore;
       },
-      "./components/SyncIcon.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
+      "./interfaces/client/components/SyncIcon.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
 /**
  * 侧栏按钮 / 浮层标题用的同步图标。
  */
@@ -116,11 +116,11 @@ function SyncIcon() {
 
 exports.SyncIcon = SyncIcon;
       },
-      "./components/SidebarButton.js": (exports, module, __req) => {
-const { h, useState, useEffect } = __req("./react.js");
-const { jget } = __req("./api.js");
-const { overlay, sidebarPref, useStore } = __req("./store.js");
-const { SyncIcon } = __req("./components/SyncIcon.js");
+      "./interfaces/client/components/SidebarButton.js": (exports, module, __req) => {
+const { h, useState, useEffect } = __req("./interfaces/client/react.js");
+const { jget } = __req("./interfaces/client/api.js");
+const { overlay, sidebarPref, useStore } = __req("./interfaces/client/store.js");
+const { SyncIcon } = __req("./interfaces/client/components/SyncIcon.js");
 /**
  * 侧栏左下角的「会话同步」按钮：空闲时按 6s、运行中按 1.5s 轮询 ping，
  * 只为了显示「同步中…」与转圈；点击开关 shell.overlay 里的浮层。
@@ -162,7 +162,7 @@ function SidebarButton(props) {
 
 exports.SidebarButton = SidebarButton;
       },
-      "./styles.js": (exports, module, __req) => {
+      "./interfaces/client/styles.js": (exports, module, __req) => {
 /**
  * 面板样式。
  *
@@ -318,81 +318,514 @@ const CSS = `
 
 exports.CSS = CSS;
       },
-      "./conflict-options.js": (exports, module, __req) => {
+      "./domain/classify.js": (exports, module, __req) => {
 /**
- * 冲突裁决选项的**单一事实来源**。
+ * 规格表 A：单元状态的分类（纯函数）。
  *
- * 卡片上的分段控件和「一键全部设为」共用 optionsFor()，避免两边逻辑漂移。
+ * 只回答「三个版本存不存在、相不相等」，不看内容、不读盘、不调 git。
+ * `b` / `l` / `r` 是 `{ sha, mode }` 或 null（分别代表共同祖先 B、本端 L、远端 R）。
  *
- * 定义顺序是刻意摆正的：DELETE_OPTIONS 必须早于 optionsFor。
- * 旧 bundle 里 optionsFor 在被定义之前就引用了后文才 `const` 初始化的
- * DELETE_OPTIONS，只因为「它只在渲染期被调用」才侥幸没炸（TDZ 陷阱）。
- * 这里不再依赖调用时机。
+ * 判定顺序**本身就是规格** —— 逐条照抄旧实现 `lib/engine.js` 的 `classifyState`。
+ * 顺序错了会改变行为，例如把 `same(l, b)` 提到删除分支之前，A11 就会被误判成 A3。
  */
 
-/** 会话相对本机 / 远端的四种状态 → 界面说法 */
+/**
+ * 规格表 A 的判定。
+ * @param {{sha:string, mode?:string}|null} b 共同祖先版本
+ * @param {{sha:string, mode?:string}|null} l 本端版本
+ * @param {{sha:string, mode?:string}|null} r 远端版本
+ * @returns {'A1'|'A2'|'A3'|'A4'|'A6'|'A7'|'A8'|'A9'|'A10'|'A11'|'A12'|'A13'}
+ */
+function classifyState(b, l, r) {
+  const same = (x, y) => Boolean(x && y && x.sha === y.sha) || (!x && !y);
+  if (same(l, r)) return 'A1';                        // 已同步
+  if (!b && l && !r) return 'A6';                     // 本端新增
+  if (!b && !l && r) return 'A7';                     // 远端新增
+  if (!b && l && r) return 'A8';                      // 双方独立新增同一 id
+  if (b && !l && r) return same(r, b) ? 'A9' : 'A12'; // 本端删除（远端未改 / 远端也改了）
+  if (b && l && !r) return same(l, b) ? 'A11' : 'A13';// 远端删除（本端未改 / 本端也改了）
+  if (b && !l && !r) return 'A10';                    // 双方都删除
+  if (same(l, b)) return 'A3';                        // 仅远端改
+  if (same(r, b)) return 'A2';                        // 仅本端改
+  return 'A4';                                        // 两边都改 —— 是否可拼接交给内容层
+}
+
+/** 表 A 的状态 → 给人看的说法（界面文案，属对外契约，逐字照抄）。 */
+const STATE_LABEL = Object.freeze({
+  A1: '已同步',
+  A2: '仅本机已修改',
+  A3: '仅远端已修改',
+  A4: '双方已修改·可自动合并',
+  A5: '双方已修改·待裁决',
+  A6: '本机新增',
+  A7: '远端新增',
+  A8: '双方各自新增',
+  A9: '本机已删除',
+  A10: '双方均已删除',
+  A11: '远端已删除',
+  A12: '本机已删除·远端已修改',
+  A13: '远端已删除·本机已修改',
+  IGNORED: '已忽略',
+});
+
+/**
+ * 需要人裁决的状态（旧 `unitStates()` 的 `needsDecision` 用的就是这个集合）。
+ * 注意含 A5 —— 它是内容层判定失败后的状态名。
+ */
+const NEEDS_DECISION_STATES = Object.freeze([
+  'A5', 'A8', 'A9', 'A11', 'A12', 'A13',
+]);
+
+/**
+ * 界面「条目状态」表的排序权重：越需要人关注越靠前。
+ * 逐字照抄旧 `unitStates()` 里的 rank 表。
+ */
+const STATE_RANK = Object.freeze({
+  A5: 0, A8: 0, A9: 0, A11: 0, A12: 0, A13: 0,
+  A4: 1,
+  A2: 2, A6: 2,
+  A3: 3, A7: 3,
+  A1: 4,
+  IGNORED: 5,
+});
+
+exports.classifyState = classifyState;
+exports.STATE_LABEL = STATE_LABEL;
+exports.NEEDS_DECISION_STATES = NEEDS_DECISION_STATES;
+exports.STATE_RANK = STATE_RANK;
+      },
+      "./domain/cases.js": (exports, module, __req) => {
+const { STATE_LABEL, NEEDS_DECISION_STATES, STATE_RANK } = __req("./domain/classify.js");
+/**
+ * 用例登记表 —— **同步域里所有"情形"的唯一目录**。
+ *
+ * 为什么要有这个文件：同一个情形（例如「远端删了、本机又改了」）以前被独立解释了四次
+ * ——`merge-policy`（动作）、`pull-side`（取回侧）、`delivery-side`（推送侧）、
+ * `client`（文案与选项）。于是出现了三种真实后果：
+ *   1. 同一原因在服务端与客户端的文案已经漂了（11 个里只有 4 个一致）；
+ *   2. 两个原因（`json-invalid-after-merge` / `merge-file-failed`）在两边都没有文案，
+ *      界面直接显示英文代号；
+ *   3. **数据丢失**：推送侧对删除类原因用 `else` 兜底，`modify-delete` 收到 `local`
+ *      会走「接受删除」，把本机文件删掉 —— 而取回侧对同一输入的行为是"保留本机"。
+ *
+ * 现在的约定：
+ *   - 每个情形有**永久 code**（`CC-xx`）。日志、待裁决记录、测试与 bug 报告都用它，
+ *     `grep CC-10` 就能从现象直达唯一处置点。
+ *   - 每个情形在这里声明：界面文案、过程日志文案、**可用的裁决**、每个裁决的**语义效果**。
+ *   - 选项由这里派生（客户端不再拥有第二份分类学）。
+ *   - 入口处的 `assertChoice` 用它校验，非法组合在**动任何文件之前**被拒绝。
+ *
+ * 新增一种情形 = 只改这个文件 + 在两侧各实现一个 effect（若引入新 effect 才需要改侧）。
+ */
+
+/* ================= 裁决选择 ================= */
+
+/**
+ * 五种裁决选择的**唯一声明处**。
+ * HTTP 校验、agent 工具的参数枚举、客户端按钮文案都从这里派生。
+ */
+const DECISIONS = Object.freeze({
+  local: '保留本机',
+  remote: '采用远端',
+  both: '两边都留',
+  delete: '删除',
+  keep: '保留',
+});
+
+const DECISION_VALUES = Object.freeze(Object.keys(DECISIONS));
+
+/* ================= 裁决的语义效果 ================= */
+
+/**
+ * 一个裁决落地后**到底发生什么**。两侧各自实现这 6 种效果，但含义只在这里定义。
+ *
+ * | effect | 推送侧（本机 → main） | 取回侧（main → 本机） |
+ * | --- | --- | --- |
+ * | `keep-local` | 把本机版本交付上去 | 保留本机版本 |
+ * | `take-remote` | 交付树保留 main | 把 main 的版本写到本机 |
+ * | `both` | 交付本机，同时把 main 的版本另存 | 保留本机，同时把远端版本另存 |
+ * | `push-delete` | 交付一个删除 | 记下决定，删除在下次推送交付 |
+ * | `keep-deleted-local` | 什么都不做（本机保持已删除） | 记下决定，本机保持已删除 |
+ * | `accept-delete` | 交付树保留 main（即已删除） | 本机也删除 |
+ */
+const EFFECTS = Object.freeze({
+  /** 本机这一版成为结果（推送：交付本机版本；取回：保留本机文件） */
+  KEEP_LOCAL: 'keep-local',
+  /** 远端那一版成为结果（推送：交付树保留 main；取回：把 main 的版本写到本机） */
+  TAKE_REMOTE: 'take-remote',
+  /** 两边都留：本机版本生效，同时把远端版本另存 */
+  BOTH: 'both',
+  /** 把本机的删除交付到远端（取回侧只记决定，删除留到下次推送） */
+  PUSH_DELETE: 'push-delete',
+  /** 远端删除生效：推送侧交付树保留 main 的删除；取回侧本机也删掉 */
+  ACCEPT_DELETE: 'accept-delete',
+  /**
+   * 双方都保持现状，只把决定记下来。
+   * 覆盖 `delete-local + 保留`（本机继续不含该文件、远端不动）与
+   * `remote-deleted + 保留`（本机留着文件、但不重新上传）。
+   * 这一条曾经被误当成 `keep-local`，那样会把本机文件重新推回远端。
+   */
+  KEEP_AS_IS: 'keep-as-is',
+});
+
+const EFFECT_VALUES = new Set(Object.values(EFFECTS));
+
+/** 内容类冲突的三个选项（含"两边都留"） */
+const CONTENT_OPTIONS = Object.freeze([
+  { value: 'local', label: DECISIONS.local, effect: EFFECTS.KEEP_LOCAL },
+  { value: 'remote', label: DECISIONS.remote, effect: EFFECTS.TAKE_REMOTE },
+  { value: 'both', label: DECISIONS.both, effect: EFFECTS.BOTH },
+]);
+
+/** 删除类的两种选择；同一个词在不同情形下含义不同，所以每个情形各自给文案 */
+const deleteOption = (value, label, effect) => ({ value, label, effect });
+
+/* ================= 情形登记表 ================= */
+
+/**
+ * @typedef {object} ConflictCase
+ * @property {string} code         永久代号，`CC-01` 起
+ * @property {'content'|'corrupt'|'delete'} family
+ * @property {string} label        界面文案（短、给用户看）
+ * @property {string} logText      过程日志文案（长、给排查看）
+ * @property {Array<{value:string,label:string,effect:string}>} options
+ */
+
+/** @type {Record<string, ConflictCase>} */
+const CONFLICT_CASES = Object.freeze({
+  /* ---------- 内容类：两边都改，能在内容层尝试合并，合不动就停 ---------- */
+  'divergent-session-history': {
+    code: 'CC-01',
+    family: 'content',
+    label: '会话双方均有新增内容，无法拼接',
+    logText: '会话双方均有新增内容，序列号冲突，无法安全拼接',
+    options: CONTENT_OPTIONS,
+  },
+  'header-mismatch': {
+    code: 'CC-02',
+    family: 'content',
+    label: '会话表头不一致',
+    logText: '会话表头不一致（cwd / agentPreset 等不同，两份历史不能混成一份）',
+    options: CONTENT_OPTIONS,
+  },
+  unreadable: {
+    code: 'CC-03',
+    family: 'corrupt',
+    label: '会话日志无法解析',
+    logText: '会话日志无法解析',
+    options: CONTENT_OPTIONS,
+  },
+  'corrupt-session-log': {
+    code: 'CC-04',
+    family: 'corrupt',
+    label: '会话日志已损坏（seq 不连续或重复）',
+    logText: '会话日志已损坏（seq 不连续或重复），不会上传，以免把损坏同步到别的机器',
+    options: CONTENT_OPTIONS,
+  },
+  'text-overlap': {
+    code: 'CC-05',
+    family: 'content',
+    label: '文件双方修改同一位置',
+    logText: '文件双方修改同一位置',
+    options: CONTENT_OPTIONS,
+  },
+  'binary-both-changed': {
+    code: 'CC-06',
+    family: 'content',
+    label: '二进制文件双方均已修改',
+    logText: '二进制文件双方均已修改',
+    options: CONTENT_OPTIONS,
+  },
+  'no-common-base': {
+    code: 'CC-07',
+    family: 'content',
+    label: '无共同历史，无法判定改动来源',
+    logText: '无共同历史，无法判定改动来源',
+    options: CONTENT_OPTIONS,
+  },
+  // 下面两个是"内容层合并失败"，以前在两端都没有文案（界面直接显示英文代号）
+  'json-invalid-after-merge': {
+    code: 'CC-08',
+    family: 'content',
+    label: '自动合并的结果不是合法 JSON',
+    logText: '文本三方合并的结果不是合法 JSON，已放弃这次自动合并',
+    options: CONTENT_OPTIONS,
+  },
+  'merge-file-failed': {
+    code: 'CC-09',
+    family: 'content',
+    label: '自动合并失败',
+    logText: 'git merge-file 执行失败，无法自动合并',
+    options: CONTENT_OPTIONS,
+  },
+
+  /* ---------- 删除类：删除绝不自动传播，必须人裁决 ---------- */
+  'delete-local': {
+    code: 'CC-10',
+    family: 'delete',
+    label: '本机已删除，远端未修改',
+    logText: '本机已删除、远端未修改；删除不会自动传播',
+    options: [
+      deleteOption('delete', '同步删除到远端', EFFECTS.PUSH_DELETE),
+      deleteOption('keep', '仅本机删除', EFFECTS.KEEP_AS_IS),
+    ],
+  },
+  'remote-deleted': {
+    code: 'CC-11',
+    family: 'delete',
+    label: '远端已删除，本机未修改',
+    logText: '远端已删除、本机未修改；删除不会自动生效',
+    options: [
+      deleteOption('delete', '本机同时删除', EFFECTS.ACCEPT_DELETE),
+      deleteOption('keep', '本机保留', EFFECTS.KEEP_AS_IS),
+    ],
+  },
+  'delete-modify': {
+    code: 'CC-12',
+    family: 'delete',
+    label: '本机已删除，远端已修改',
+    logText: '本机已删除、远端已修改',
+    options: [
+      deleteOption('delete', '保留删除', EFFECTS.PUSH_DELETE),
+      deleteOption('keep', '采用远端版本', EFFECTS.TAKE_REMOTE),
+    ],
+  },
+  'modify-delete': {
+    code: 'CC-13',
+    family: 'delete',
+    label: '远端已删除，本机已修改',
+    logText: '远端已删除、本机已修改',
+    options: [
+      deleteOption('delete', '接受删除', EFFECTS.ACCEPT_DELETE),
+      deleteOption('keep', '保留本机版本', EFFECTS.KEEP_LOCAL),
+    ],
+  },
+});
+
+/**
+ * 发现一个冲突时的**默认动作**：一律停手等裁决。
+ *
+ * 全工程只有这一个默认值 —— 没有"内容冲突默认取本机"这种隐式规则。
+ * 唯一的自动裁决例外是会话投影缓存（派生数据，见 `merge-policy` 的 `cache-ours`），
+ * 它压根不会变成冲突。
+ */
+const DEFAULT_ON_CONFLICT = 'hold';
+
+/** 所有情形代号 **/
+const CONFLICT_REASONS = Object.freeze(Object.keys(CONFLICT_CASES));
+
+/** 删除类情形（删除不自动传播，裁决只有"删除/保留"两选） */
+const DELETE_REASONS = Object.freeze(
+  CONFLICT_REASONS.filter((r) => CONFLICT_CASES[r].family === 'delete'),
+);
+
+/** 需要"先修再裁决"的情形（界面优先给「预览修复」） */
+const REPAIRABLE_REASONS = Object.freeze(
+  CONFLICT_REASONS.filter((r) => CONFLICT_CASES[r].family === 'corrupt'),
+);
+
+/* ================= 派生查询 ================= */
+
+function isKnownCase(reason) {
+  return Object.hasOwn(CONFLICT_CASES, String(reason ?? ''));
+}
+
+/** 情形代号（未知情形返回 null，便于日志里显式标注） */
+function caseCode(reason) {
+  return CONFLICT_CASES[reason]?.code ?? null;
+}
+
+/** 界面文案；未知情形返回原文（绝不吞掉信息） */
+function caseLabel(reason) {
+  return CONFLICT_CASES[reason]?.label ?? String(reason ?? '');
+}
+
+/** 过程日志文案；未知情形返回原文 */
+function caseLogText(reason) {
+  return CONFLICT_CASES[reason]?.logText ?? String(reason ?? '');
+}
+
+/** 某个情形可用的裁决（含文案与效果）；未知情形退回内容类三选一 */
+function optionsFor(reason) {
+  return CONFLICT_CASES[reason]?.options ?? CONTENT_OPTIONS;
+}
+
+function isDeleteReason(reason) {
+  return CONFLICT_CASES[reason]?.family === 'delete';
+}
+
+function isRepairableReason(reason) {
+  return CONFLICT_CASES[reason]?.family === 'corrupt';
+}
+
+/** 这个 (情形, 裁决) 组合合法吗？ */
+function isValidChoice(reason, choice) {
+  return optionsFor(reason).some((o) => o.value === choice);
+}
+
+/**
+ * 一个合法组合的语义效果。
+ * @returns {string|null} `EFFECTS.*`；非法组合返回 null
+ */
+function effectOf(reason, choice) {
+  return optionsFor(reason).find((o) => o.value === choice)?.effect ?? null;
+}
+
+/**
+ * 入口校验：非法组合必须在**动任何文件之前**被拒绝。
+ * @throws {Error} 带稳定代号，便于从报错直达登记表
+ */
+function assertChoice(reason, choice) {
+  if (!isKnownCase(reason)) {
+    throw new Error(`未知的冲突情形「${reason}」：没有在 src/domain/cases.js 登记。`);
+  }
+  if (!isValidChoice(reason, choice)) {
+    const c = CONFLICT_CASES[reason];
+    const allowed = c.options.map((o) => o.value).join(' / ');
+    throw new Error(
+      `${c.code}「${c.label}」不支持裁决「${choice}」：可选 ${allowed}。`,
+    );
+  }
+  return effectOf(reason, choice);
+}
+
+/* ================= 其它情形目录 =================
+ * 这些族的定义本来就单点（在各自的模块里），这里只做**目录**：
+ * 对外通过 `CASE_FAMILIES` / `familiesOf()` 查询，不鼓励直接引用具体族，
+ * 以免又多出一条"某处硬编码了一个状态名"的路径。
+ */
+
+/**
+ * 单元状态（规格表 A）。定义本来就在 `classify.js`，这里 re-export 是为了让
+ * "所有情形去哪查"只有一个入口。
+ */
+
+/** 单元类型（会话日志 / 派生缓存 / 文本 / 二进制） */
+const UNIT_KINDS = Object.freeze(['session-log', 'cache', 'text', 'binary']);
+
+/** 会话日志写入的四种结果（`session-guard.classifySessionWrite`） */
+const SESSION_WRITE_MODES = Object.freeze(['same', 'write', 'keep-disk', 'conflict']);
+
+/** 会话日志合并的六种结果（`session-log.mergeSessionLog`） */
+const MERGE_OUTCOMES = Object.freeze([
+  'equal', 'ours', 'theirs', 'divergent', 'header-mismatch', 'unreadable',
+]);
+
+/** 会话日志校验问题的五种原因（`session-log.validateSessionLog`） */
+const VALIDATION_PROBLEMS = Object.freeze([
+  'empty', 'missing-seq', 'gap', 'rewind', 'unreadable',
+]);
+
+/** 写后复核的结果（`session-guard.verifyAfterWrite`）：`ok` 之外的三种拒绝原因 */
+const WRITE_VERIFY_RESULTS = Object.freeze(['shorter', 'invalid', 'unreadable']);
+
+/**
+ * 一次操作的"发起来源"（`RunState.reason`）。
+ * 它在日志与 summary 里出现，但**不是**冲突情形，单独归一族以免混淆。
+ */
+const RUN_SOURCES = Object.freeze(['web', 'agent-tool', 'resolve-conflicts', 'test']);
+
+
+/** 仓库/历史层面的情形（`readSnapshot` 与各用例的 early return） */
+const REPO_STATES = Object.freeze([
+  'no-remote', // 远端还没有这条分支
+  'no-local',  // 本机还没有任何提交
+  'unrelated', // 两边没有共同历史
+  'empty',     // 范围内没有任何改动
+  'uptodate',  // 本机与远端一致
+]);
+
+/** 所有已登记的"情形族"，键是族名，值是字面量集合 */
+const CASE_FAMILIES = Object.freeze({
+  conflict: CONFLICT_REASONS,
+  repoState: REPO_STATES,
+  unitState: Object.keys(STATE_LABEL),
+  unitKind: UNIT_KINDS,
+  sessionWrite: SESSION_WRITE_MODES,
+  mergeOutcome: MERGE_OUTCOMES,
+  validationProblem: VALIDATION_PROBLEMS,
+  writeVerify: WRITE_VERIFY_RESULTS,
+  runSource: RUN_SOURCES,
+});
+
+/** 某个字面量属于哪一族（可能是多族，例如 unreadable） */
+function familiesOf(value) {
+  const v = String(value ?? '');
+  return Object.entries(CASE_FAMILIES)
+    .filter(([, list]) => list.includes(v))
+    .map(([name]) => name);
+}
+
+exports.DECISIONS = DECISIONS;
+exports.DECISION_VALUES = DECISION_VALUES;
+exports.EFFECTS = EFFECTS;
+exports.CONFLICT_CASES = CONFLICT_CASES;
+exports.DEFAULT_ON_CONFLICT = DEFAULT_ON_CONFLICT;
+exports.CONFLICT_REASONS = CONFLICT_REASONS;
+exports.DELETE_REASONS = DELETE_REASONS;
+exports.REPAIRABLE_REASONS = REPAIRABLE_REASONS;
+exports.isKnownCase = isKnownCase;
+exports.caseCode = caseCode;
+exports.caseLabel = caseLabel;
+exports.caseLogText = caseLogText;
+exports.optionsFor = optionsFor;
+exports.isDeleteReason = isDeleteReason;
+exports.isRepairableReason = isRepairableReason;
+exports.isValidChoice = isValidChoice;
+exports.effectOf = effectOf;
+exports.assertChoice = assertChoice;
+exports.STATE_LABEL = STATE_LABEL;
+exports.NEEDS_DECISION_STATES = NEEDS_DECISION_STATES;
+exports.STATE_RANK = STATE_RANK;
+exports.EFFECT_VALUES = EFFECT_VALUES;
+exports.CASE_FAMILIES = CASE_FAMILIES;
+exports.familiesOf = familiesOf;
+      },
+      "./interfaces/client/conflict-options.js": (exports, module, __req) => {
+const { caseLabel, caseCode, isDeleteReason, isRepairableReason, optionsFor: optionsForReason, DECISIONS } = __req("./domain/cases.js");
+/**
+ * 客户端对"冲突情形"的唯一入口 —— **不再拥有自己的分类学**。
+ *
+ * 历史教训：这里曾经自己存了一份 `REASON_LABEL` / `DELETE_REASONS` / `DELETE_OPTIONS`，
+ * 与宿主端的 `holdReasonText` 各写各的。结果 11 个原因里只有 4 个文案一致、
+ * 1 个客户端根本没有（界面直接显示英文 `unreadable`）、还有 2 个原因两边都没有文案。
+ *
+ * 现在文案、选项、删除类判定、可修复判定全部来自 `src/domain/cases.js` ——
+ * 客户端与宿主端**打包的是同一个文件**，物理上不可能再漂。
+ */
+
+/**
+ * 会话列表的四种状态文案。
+ * 注意：这是"某个会话相对远端"的概览状态，与单元状态 A1..A13 **不是一回事**
+ * （后者由宿主端算好、随 `unitStates` 下发，客户端不重算）。
+ */
 const STATE_LABEL = { same: '一致', differs: '与远端不同', 'remote-only': '仅远端', 'local-only': '仅本机' };
 
-/** 待裁决原因的文案（与宿主端 holdReasonText 保持一致的说法） */
-const REASON_LABEL = {
-  'divergent-session-history': '会话双方均有新增内容，无法拼接',
-  'header-mismatch': '会话表头不一致',
-  unreadable: '会话日志无法解析',
-  'corrupt-session-log': '会话日志已损坏（seq 不连续或重复）',
-  'text-overlap': '文件双方修改同一位置',
-  'binary-both-changed': '二进制文件双方均已修改',
-  'no-common-base': '无共同历史，无法判定改动来源',
-  'delete-local': '本机已删除，远端未修改',
-  'remote-deleted': '远端已删除，本机未修改',
-  'delete-modify': '本机已删除，远端已修改',
-  'modify-delete': '远端已删除，本机已修改',
-};
+/** 待裁决原因的界面文案（来自登记表；未知原因原样显示，绝不吞掉信息） */
+const reasonLabel = caseLabel;
 
-/** 删除类冲突（不能用「保留本机 / 采用远端 / 两边都留」三选一解决） */
-const DELETE_REASONS = ['delete-local', 'remote-deleted', 'delete-modify', 'modify-delete'];
+/** 情形代号，显示在卡片副标题上：用户报障时念这一串就能直达登记表 */
+const reasonCode = caseCode;
 
-function isDeleteReason(r) {
-  return DELETE_REASONS.includes(r);
-}
+/** 「一键全部设为」按钮上的统称（与卡片上的选项文案同源） */
+const BULK_LABEL = DECISIONS;
 
-/** 内容类冲突的三选一 */
-const CONTENT_OPTIONS = [
-  { value: 'local', label: '保留本机' },
-  { value: 'remote', label: '采用远端' },
-  { value: 'both', label: '两边都留' },
-];
-
-/**
- * 删除类的两种选择在不同状态下含义完全不同，所以每个原因给一组自己的说法，
- * 免得「删除 / 保留」在不同场景里被理解成不同的事。
- * （定义在 optionsFor 之前 —— 见文件头。）
- */
-const DELETE_OPTIONS = {
-  'delete-local': [{ value: 'delete', label: '同步删除到远端' }, { value: 'keep', label: '仅本机删除' }],
-  'delete-modify': [{ value: 'delete', label: '保留删除' }, { value: 'keep', label: '采用远端版本' }],
-  'modify-delete': [{ value: 'delete', label: '接受删除' }, { value: 'keep', label: '保留本机版本' }],
-  'remote-deleted': [{ value: 'delete', label: '本机同时删除' }, { value: 'keep', label: '本机保留' }],
-};
-
-/** 「一键全部设为」按钮上的统称（删除类的具体含义随冲突状态而定，卡片上会给出各自说法） */
-const BULK_LABEL = { local: '保留本机', remote: '采用远端', both: '两边都留', delete: '删除', keep: '保留' };
-
-/** 某个冲突可选的裁决 */
+/** 某个冲突可选的裁决（`{ value, label, effect }`，与宿主端校验用的是同一份） */
 function optionsFor(conflict) {
-  return isDeleteReason(conflict.reason)
-    ? DELETE_OPTIONS[conflict.reason] || [{ value: 'delete', label: '删除' }, { value: 'keep', label: '保留' }]
-    : CONTENT_OPTIONS;
+  return optionsForReason(conflict.reason);
 }
+
 
 exports.STATE_LABEL = STATE_LABEL;
-exports.REASON_LABEL = REASON_LABEL;
-exports.DELETE_REASONS = DELETE_REASONS;
-exports.isDeleteReason = isDeleteReason;
+exports.reasonLabel = reasonLabel;
+exports.reasonCode = reasonCode;
 exports.BULK_LABEL = BULK_LABEL;
 exports.optionsFor = optionsFor;
+exports.isDeleteReason = isDeleteReason;
+exports.isRepairableReason = isRepairableReason;
       },
-      "./state/panel-state.js": (exports, module, __req) => {
-const { optionsFor, BULK_LABEL } = __req("./conflict-options.js");
+      "./interfaces/client/state/panel-state.js": (exports, module, __req) => {
+const { optionsFor, BULK_LABEL } = __req("./interfaces/client/conflict-options.js");
 /**
  * 面板状态的**纯逻辑**（不 import react，可直接单测：tests/client/panel-state.test.mjs）。
  *
@@ -532,10 +965,10 @@ exports.selectBulkChoices = selectBulkChoices;
 exports.selectRunResult = selectRunResult;
 exports.selectProgressLabel = selectProgressLabel;
       },
-      "./state/panel.js": (exports, module, __req) => {
-const { useState, useMemo, useCallback } = __req("./react.js");
-const { createInitialPanelState, panelReducer, panelSet } = __req("./state/panel-state.js");
-const { sidebarPref } = __req("./store.js");
+      "./interfaces/client/state/panel.js": (exports, module, __req) => {
+const { useState, useMemo, useCallback } = __req("./interfaces/client/react.js");
+const { createInitialPanelState, panelReducer, panelSet } = __req("./interfaces/client/state/panel-state.js");
+const { sidebarPref } = __req("./interfaces/client/store.js");
 /**
  * 面板状态 → React 的适配层。
  *
@@ -557,11 +990,11 @@ function usePanelState() {
 
 exports.usePanelState = usePanelState;
       },
-      "./state/panel-actions.js": (exports, module, __req) => {
-const { useRef, useCallback, useEffect } = __req("./react.js");
-const { jget, jpost } = __req("./api.js");
-const { sidebarPref } = __req("./store.js");
-const { optionsFor, BULK_LABEL } = __req("./conflict-options.js");
+      "./interfaces/client/state/panel-actions.js": (exports, module, __req) => {
+const { useRef, useCallback, useEffect } = __req("./interfaces/client/react.js");
+const { jget, jpost } = __req("./interfaces/client/api.js");
+const { sidebarPref } = __req("./interfaces/client/store.js");
+const { optionsFor, BULK_LABEL } = __req("./interfaces/client/conflict-options.js");
 /**
  * 面板的全部副作用与异步动作（推送/取回/轮询/裁决/忽略/配置/修复）。
  *
@@ -943,8 +1376,8 @@ function usePanelActions({ state, set }) {
 
 exports.usePanelActions = usePanelActions;
       },
-      "./components/Checkbox.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
+      "./interfaces/client/components/Checkbox.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
 /**
  * 复选框（对齐宿主 primitives/Checkbox：<label> 包住控件，标签文本即定位锚点）。
  */
@@ -957,9 +1390,9 @@ function Checkbox({ checked, onChange, disabled, children }) {
 
 exports.Checkbox = Checkbox;
       },
-      "./components/ConfigForm.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { Checkbox } = __req("./components/Checkbox.js");
+      "./interfaces/client/components/ConfigForm.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
 /**
  * 连接设置表单（仓库地址 / 分支 / 自动建仓仓库名 / Git 代理 / 工作区统一目录 / autoRepo）。
  *
@@ -995,9 +1428,9 @@ function ConfigForm({ cfgForm, cfgMsg, setCfgForm, onSave }) {
 
 exports.ConfigForm = ConfigForm;
       },
-      "./components/StatusCard.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { ConfigForm } = __req("./components/ConfigForm.js");
+      "./interfaces/client/components/StatusCard.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { ConfigForm } = __req("./interfaces/client/components/ConfigForm.js");
 /**
  * 状态卡：远端 / 分支 / 本地仓库 / 数据量 / 环境 / 与远端 / 单元统计，
  * 以及「连接设置 / 刷新状态 / 重新对齐」三个操作。
@@ -1029,8 +1462,8 @@ function StatusCard({
 
 exports.StatusCard = StatusCard;
       },
-      "./components/Segmented.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
+      "./interfaces/client/components/Segmented.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
 /**
  * 分段控件（对齐宿主 primitives/SegmentedControl 的令牌与尺寸）。
  */
@@ -1059,7 +1492,7 @@ function Segmented({ value, onChange, options, disabled }) {
 
 exports.Segmented = Segmented;
       },
-      "./format.js": (exports, module, __req) => {
+      "./interfaces/client/format.js": (exports, module, __req) => {
 /**
  * 纯格式化工具（不依赖 react，可直接单测）。
  */
@@ -1084,10 +1517,10 @@ function fmtSize(n) {
 exports.fmtTime = fmtTime;
 exports.fmtSize = fmtSize;
       },
-      "./components/SessionList.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { STATE_LABEL } = __req("./conflict-options.js");
-const { fmtTime, fmtSize } = __req("./format.js");
+      "./interfaces/client/components/SessionList.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { STATE_LABEL } = __req("./interfaces/client/conflict-options.js");
+const { fmtTime, fmtSize } = __req("./interfaces/client/format.js");
 /**
  * 会话搜索 + 单选列表（范围选「单个会话」时才渲染）。
  * 每行显示标题、工作区 / 时间 / 体积，以及相对远端的状态胶囊。
@@ -1117,11 +1550,11 @@ function SessionList({ sessions, query, setQuery, selected, setSelected, wsName 
 
 exports.SessionList = SessionList;
       },
-      "./components/RunControls.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { Segmented } = __req("./components/Segmented.js");
-const { SessionList } = __req("./components/SessionList.js");
-const { workspaceName } = __req("./state/panel-state.js");
+      "./interfaces/client/components/RunControls.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { Segmented } = __req("./interfaces/client/components/Segmented.js");
+const { SessionList } = __req("./interfaces/client/components/SessionList.js");
+const { workspaceName } = __req("./interfaces/client/state/panel-state.js");
 /**
  * 操作 + 范围：推送 / 取回的选择，全部会话 / 单个会话的范围，以及会话搜索列表。
  */
@@ -1167,9 +1600,9 @@ function RunControls({
 
 exports.RunControls = RunControls;
       },
-      "./components/UnitTable.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { Segmented } = __req("./components/Segmented.js");
+      "./interfaces/client/components/UnitTable.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { Segmented } = __req("./interfaces/client/components/Segmented.js");
 /**
  * 逐单元状态表：每个会话 / 文件相对远端的差异，行内可忽略、可强制覆盖。
  *
@@ -1239,9 +1672,9 @@ function UnitTable({
 
 exports.UnitTable = UnitTable;
       },
-      "./components/WorkspaceList.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { Checkbox } = __req("./components/Checkbox.js");
+      "./interfaces/client/components/WorkspaceList.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
 /**
  * 工作区列表：本机路径与来源说明、忽略规则入口、忽略开关、改本机路径。
  * 「改路径」是显式询问（window.prompt）+ 立即写本机覆盖，逻辑在面板动作层。
@@ -1297,8 +1730,8 @@ function WorkspaceList({
 
 exports.WorkspaceList = WorkspaceList;
       },
-      "./components/WorkspaceIgnoreEditor.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
+      "./interfaces/client/components/WorkspaceIgnoreEditor.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
 /**
  * 工作区忽略规则编辑器：直接编辑工作区根目录下的 .dsh-chat-sync-ignore。
  * 该文件是本机专属设置，不参与同步；规则同时作用于推送与取回。
@@ -1331,8 +1764,8 @@ function WorkspaceIgnoreEditor({ wsIgnore, setWsIgnore, running, onSave, onCreat
 
 exports.WorkspaceIgnoreEditor = WorkspaceIgnoreEditor;
       },
-      "./components/LogView.js": (exports, module, __req) => {
-const { h, useRef, useEffect } = __req("./react.js");
+      "./interfaces/client/components/LogView.js": (exports, module, __req) => {
+const { h, useRef, useEffect } = __req("./interfaces/client/react.js");
 /**
  * 过程日志：条目变化时自动滚到底部。
  */
@@ -1352,8 +1785,8 @@ function LogView({ entries }) {
 
 exports.LogView = LogView;
       },
-      "./components/RunResultCard.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
+      "./interfaces/client/components/RunResultCard.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
 /**
  * 上次操作的结果卡（方向 / 范围 / 耗时、失败的工作区、写入与合并计数、新会话提醒）。
  */
@@ -1383,11 +1816,11 @@ function RunResultCard({ runSummary, res }) {
 
 exports.RunResultCard = RunResultCard;
       },
-      "./components/ConflictCard.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { Segmented } = __req("./components/Segmented.js");
-const { REASON_LABEL, isDeleteReason, optionsFor } = __req("./conflict-options.js");
-const { fmtSize } = __req("./format.js");
+      "./interfaces/client/components/ConflictCard.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { Segmented } = __req("./interfaces/client/components/Segmented.js");
+const { reasonLabel, reasonCode, isDeleteReason, isRepairableReason, optionsFor } = __req("./interfaces/client/conflict-options.js");
+const { fmtSize } = __req("./interfaces/client/format.js");
 /**
  * 单个待裁决冲突卡：两侧内容对比、损坏日志的截断修复、裁决选项。
  */
@@ -1395,17 +1828,19 @@ const { fmtSize } = __req("./format.js");
 function ConflictCard({ conflict, decisions, onDecide, onPreview, preview, repair, onRepair, onRepairApply }) {
       const choice = decisions[conflict.id];
       const p = preview && preview.id === conflict.id ? preview.data : null;
-      const reason = REASON_LABEL[conflict.reason] || conflict.reason;
+      const reason = reasonLabel(conflict.reason);
+      const code = reasonCode(conflict.reason);
       // 日志损坏不能用「保留本机 / 采用远端」解决 —— 两个版本都可能打不开。
       // 唯一安全的修法是截断到最后一个合法前缀（不触碰 seq 编号，引用不会错位）。
-      const broken = conflict.reason === 'corrupt-session-log' || conflict.reason === 'unreadable';
+      // 「可修复」这个判定也来自登记表，不在这里再写一份原因清单
+      const broken = isRepairableReason(conflict.reason);
       const mine = repair && repair.rel === conflict.path ? repair : null;
       const fmtTime = (t) => (typeof t === 'number' ? new Date(t).toLocaleString() : '—');
       const options = optionsFor(conflict);
       return h('div', { className: 'dcs-cf' },
         h('div', { className: 'dcs-cf-h', title: conflict.path }, conflict.title || conflict.path),
         h('div', { className: 'dcs-t2' },
-          `${conflict.repo === 'main' ? '主数据' : '工作区'} · ${reason} · ${conflict.path}`),
+          `${conflict.repo === 'main' ? '主数据' : '工作区'}${code ? ` · ${code}` : ''} · ${reason} · ${conflict.path}`),
         isDeleteReason(conflict.reason) ? h('div', { className: 'dcs-note' }, '删除类裁决的两种选择分别对应「删除」与「保持现状」，建议先查看两侧内容。') : null,
         broken ? h('div', { className: 'dcs-note' }, '日志已损坏（seq 不连续或重复），DSH 会拒绝加载整个会话。修法是截断到最后一个合法的前缀 —— 保留的部分一定完好，代价是对话会在某处提前结束。') : null,
         broken ? h('div', { className: 'dcs-row', style: { marginTop: 8 } },
@@ -1449,9 +1884,9 @@ function ConflictCard({ conflict, decisions, onDecide, onPreview, preview, repai
 
 exports.ConflictCard = ConflictCard;
       },
-      "./components/ConflictPanel.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { ConflictCard } = __req("./components/ConflictCard.js");
+      "./interfaces/client/components/ConflictPanel.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { ConflictCard } = __req("./interfaces/client/components/ConflictCard.js");
 /**
  * 冲突裁决区：逐项 ConflictCard + 「一键全部设为」+ 应用 / 放弃。
  *
@@ -1509,22 +1944,22 @@ function ConflictPanel({
 
 exports.ConflictPanel = ConflictPanel;
       },
-      "./components/SyncPanel.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { overlay } = __req("./store.js");
-const { CSS } = __req("./styles.js");
-const { usePanelState } = __req("./state/panel.js");
-const { usePanelActions } = __req("./state/panel-actions.js");
-const { selectFilteredSessions, selectTargetWorkspaces, selectFilteredUnits, selectCounts, selectBulkChoices, selectRunResult, selectProgressLabel } = __req("./state/panel-state.js");
-const { StatusCard } = __req("./components/StatusCard.js");
-const { RunControls } = __req("./components/RunControls.js");
-const { UnitTable } = __req("./components/UnitTable.js");
-const { WorkspaceList } = __req("./components/WorkspaceList.js");
-const { WorkspaceIgnoreEditor } = __req("./components/WorkspaceIgnoreEditor.js");
-const { Checkbox } = __req("./components/Checkbox.js");
-const { LogView } = __req("./components/LogView.js");
-const { RunResultCard } = __req("./components/RunResultCard.js");
-const { ConflictPanel } = __req("./components/ConflictPanel.js");
+      "./interfaces/client/components/SyncPanel.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { overlay } = __req("./interfaces/client/store.js");
+const { CSS } = __req("./interfaces/client/styles.js");
+const { usePanelState } = __req("./interfaces/client/state/panel.js");
+const { usePanelActions } = __req("./interfaces/client/state/panel-actions.js");
+const { selectFilteredSessions, selectTargetWorkspaces, selectFilteredUnits, selectCounts, selectBulkChoices, selectRunResult, selectProgressLabel } = __req("./interfaces/client/state/panel-state.js");
+const { StatusCard } = __req("./interfaces/client/components/StatusCard.js");
+const { RunControls } = __req("./interfaces/client/components/RunControls.js");
+const { UnitTable } = __req("./interfaces/client/components/UnitTable.js");
+const { WorkspaceList } = __req("./interfaces/client/components/WorkspaceList.js");
+const { WorkspaceIgnoreEditor } = __req("./interfaces/client/components/WorkspaceIgnoreEditor.js");
+const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
+const { LogView } = __req("./interfaces/client/components/LogView.js");
+const { RunResultCard } = __req("./interfaces/client/components/RunResultCard.js");
+const { ConflictPanel } = __req("./interfaces/client/components/ConflictPanel.js");
 /**
  * 主面板：只做**组合**。
  *
@@ -1685,12 +2120,12 @@ function SyncPanel({ variant, t }) {
 
 exports.SyncPanel = SyncPanel;
       },
-      "./entry.js": (exports, module, __req) => {
-const { h } = __req("./react.js");
-const { jget } = __req("./api.js");
-const { overlay, sidebarPref, useStore } = __req("./store.js");
-const { SidebarButton } = __req("./components/SidebarButton.js");
-const { SyncPanel } = __req("./components/SyncPanel.js");
+      "./interfaces/client/entry.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { jget } = __req("./interfaces/client/api.js");
+const { overlay, sidebarPref, useStore } = __req("./interfaces/client/store.js");
+const { SidebarButton } = __req("./interfaces/client/components/SidebarButton.js");
+const { SyncPanel } = __req("./interfaces/client/components/SyncPanel.js");
 /**
  * 浏览器端入口（打包入口）。
  *
@@ -1790,6 +2225,6 @@ exports.client = client;
       return hit.exports;
     }
 
-    return __req("./entry.js").client;
+    return __req("./interfaces/client/entry.js").client;
   },
 });

@@ -10,6 +10,7 @@
  * 工作区侧也在这里分派：按 `ws:<id>` 分组，各自在自己的影子仓库里落地。
  */
 import { resolveWorkspacePath as domainResolveWorkspacePath } from '../../domain/paths.js';
+import { assertChoice, caseCode } from '../../domain/cases.js';
 
 /**
  * @param {{stores:object, host:object, fs:object, userHome:string|null,
@@ -42,6 +43,36 @@ export function createResolveDispatch({
     const remaining = all.filter((c) => !choiceMap.has(c.id));
     if (!decided.length) {
       return { ok: false, needsChoice: true, error: '还没有选择任何一项的处理方式。' };
+    }
+
+    // ── 边界校验：在**动任何文件之前**把非法的 (情形, 裁决) 组合挡掉 ──
+    //
+    // 这一步以前不存在，代价是一个真实的数据丢失：推送侧对删除类情形用 `else` 兜底，
+    // 于是「远端已删除、本机已修改」收到 `local`（本意是保留本机）时走成了
+    // 「接受删除」，把本机文件删掉；而取回侧对同一输入却是"保留本机"。
+    // 现在组合是否合法只由登记表决定，两侧不再各自解释。
+    const invalid = [];
+    for (const c of decided) {
+      const choice = choiceMap.get(c.id);
+      if (!caseCode(c.reason)) {
+        invalid.push(`${c.path}: 情形「${c.reason}」没有在 src/domain/cases.js 登记，拒绝执行。`);
+        continue;
+      }
+      try {
+        assertChoice(c.reason, choice);
+      } catch (e) {
+        invalid.push(`${c.path}: ${String(e?.message || e)}`);
+      }
+    }
+    if (invalid.length) {
+      // 一项都不处理 —— 部分执行会让"到底哪些生效了"变得无法解释
+      return {
+        ok: false,
+        error: `裁决未执行（没有改动任何文件）：\n${invalid.join('\n')}`,
+        detail: { resolved: [], both: [], errors: invalid },
+        remaining: all.length,
+        log: [],
+      };
     }
 
     const log = newLog();

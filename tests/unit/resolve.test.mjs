@@ -472,6 +472,40 @@ await step("删除类裁决：'keep' 也写进 ignore.json.decisions，unitDecis
   assert.equal(w.resolver.unitDecision('main:tmp.txt'), null);
 });
 
+/**
+ * 回归：曾经的真实数据丢失路径。
+ *
+ * 修复前：推送侧对删除类情形用 `else` 兜底，`modify-delete`（远端删了、本机改了）
+ * 收到 `local`（用户本意是"保留本机"）会走成「接受删除」，把本机文件删掉；
+ * 而取回侧对同一输入却是"保留本机"。同一个 (情形, 裁决) 两侧行为相反。
+ *
+ * 现在入口按登记表校验：`local` 对删除类情形非法，整批裁决在执行任何动作之前被拒绝。
+ */
+await step('边界：删除类情形收到「保留本机」时整批拒绝，且一个文件都不动', async () => {
+  const w = await fixtureF3();
+  const deleted = w.deletedConflict;
+  assert.ok(deleted, '没有可用的 delete 冲突');
+
+  // 先确认本机文件确实处于"已删除"状态（否则这条回归没有意义）
+  assert.equal(fs.existsSync(path.join(w.home, 'notes', 'gone2.txt')), false, '夹具不对：本机应当已经删掉它');
+
+  const pendingBefore = JSON.stringify(w.stores.listPending());
+  const r = await w.resolver.resolveConflicts({
+    pendingId: w.pendingId,
+    decisions: [{ id: deleted.id, choice: 'local' }],
+  });
+
+  assert.equal(r.ok, false, '非法组合必须被拒绝');
+  assert.match(r.error, /CC-10/, '报错必须带稳定代号，便于直达登记表');
+  assert.match(r.error, /不支持裁决「local」/, '报错要说清是哪个裁决不支持');
+  assert.match(r.error, /可选 delete \/ keep/, '报错要给出可选值');
+
+  // 关键：拒绝发生在任何动作之前 —— 待裁决记录、决策记忆、本机文件都没被动
+  assert.equal(JSON.stringify(w.stores.listPending()), pendingBefore, '待裁决记录被改动了');
+  assert.equal(w.resolver.unitDecision(deleted.id), null, '不该写入任何裁决记忆');
+  assert.equal(fs.existsSync(path.join(w.home, 'notes', 'gone2.txt')), false, '本机文件状态被改动了');
+});
+
 await step("delivery 侧完整回路：A9 裁决 'delete' → 远端 main 上那个文件真的被删除", async () => {
   const w = await fixtureF3();
   const deleted = w.deletedConflict;

@@ -152,7 +152,9 @@ await step('holdReasonText：全部原因都有非空中文说明，未知原因
 });
 
 await step('DELETE_REASONS 是 HOLD_REASONS 的子集且恰好 4 条', () => {
-  assert.deepEqual([...DELETE_REASONS], ['remote-deleted', 'delete-local', 'delete-modify', 'modify-delete']);
+  // 顺序不重要（消费方一律用 includes），按集合比较；
+  // 逐条内容由 tests/unit/cases.test.mjs 对着登记表核。
+  assert.deepEqual([...DELETE_REASONS].sort(), ['delete-local', 'delete-modify', 'modify-delete', 'remote-deleted']);
   for (const r of DELETE_REASONS) assert.ok(HOLD_REASONS.includes(r), `${r} 应在 HOLD_REASONS 中`);
 });
 

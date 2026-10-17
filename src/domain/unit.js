@@ -63,49 +63,17 @@ export function looksBinary(buf) {
   return false;
 }
 
-/** 所有「停手等裁决」的原因字符串。 */
-export const HOLD_REASONS = Object.freeze([
-  'divergent-session-history',
-  'header-mismatch',
-  'unreadable',
-  'corrupt-session-log',
-  'text-overlap',
-  'binary-both-changed',
-  'no-common-base',
-  'remote-deleted',
-  'delete-local',
-  'delete-modify',
-  'modify-delete',
-]);
+/**
+ * 停手原因（冲突情形）的清单与文案。
+ *
+ * **已经搬到 `cases.js`** —— 这里只做 re-export，保持旧调用点不变。
+ * 为什么搬：同一套分类学以前在服务端（这里）与客户端各存一份，11 个原因里
+ * 只有 4 个文案一致，1 个客户端根本没有。现在只有一份，客户端直接 import 同一文件。
+ */
+export { CONFLICT_REASONS as HOLD_REASONS, DELETE_REASONS } from './cases.js';
 
 /**
- * 删除类冲突：界面据此把选项从「保留本机 / 采用远端 / 两边都留」
- * 换成「删除 / 保留」两个（删除的决定还会被记住）。
+ * 停手原因 → 给人看的一句话（**过程日志**用的长文案）。
+ * 界面用的短文案是 `cases.js` 里的 `label`，两者同源、不会漂。
  */
-export const DELETE_REASONS = Object.freeze([
-  'remote-deleted',
-  'delete-local',
-  'delete-modify',
-  'modify-delete',
-]);
-
-/**
- * 停手原因 → 给人看的一句话（界面与日志文案，属对外契约，逐字照抄）。
- * 未知原因原样返回 —— 不吞掉信息。
- */
-export function holdReasonText(reason) {
-  switch (reason) {
-    case 'divergent-session-history': return '会话双方均有新增内容，序列号冲突，无法安全拼接';
-    case 'header-mismatch': return '会话表头不一致';
-    case 'unreadable': return '会话日志无法解析';
-    case 'corrupt-session-log': return '会话日志已损坏（seq 不连续或重复），不会上传，以免把损坏同步到别的机器';
-    case 'text-overlap': return '文件双方修改同一位置';
-    case 'binary-both-changed': return '二进制文件双方均已修改';
-    case 'no-common-base': return '无共同历史，无法判定改动来源';
-    case 'remote-deleted': return '远端已删除、本机未修改；删除不会自动生效';
-    case 'delete-local': return '本机已删除、远端未修改；删除不会自动传播';
-    case 'delete-modify': return '本机已删除、远端已修改';
-    case 'modify-delete': return '远端已删除、本机已修改';
-    default: return reason;
-  }
-}
+export { caseLogText as holdReasonText } from './cases.js';

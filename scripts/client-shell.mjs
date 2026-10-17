@@ -18,7 +18,7 @@
 export const CLIENT_BUNDLE_ID = '@charara97/dsh-session-sync';
 
 /** 打包器里的入口模块 id（相对 src/interfaces/client/） */
-export const ENTRY_MODULE_ID = './entry.js';
+export const ENTRY_MODULE_ID = './interfaces/client/entry.js';
 
 /**
  * 把 factory 的函数体套进外壳。

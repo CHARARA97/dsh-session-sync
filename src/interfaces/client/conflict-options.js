@@ -1,64 +1,42 @@
 /**
- * 冲突裁决选项的**单一事实来源**。
+ * 客户端对"冲突情形"的唯一入口 —— **不再拥有自己的分类学**。
  *
- * 卡片上的分段控件和「一键全部设为」共用 optionsFor()，避免两边逻辑漂移。
+ * 历史教训：这里曾经自己存了一份 `REASON_LABEL` / `DELETE_REASONS` / `DELETE_OPTIONS`，
+ * 与宿主端的 `holdReasonText` 各写各的。结果 11 个原因里只有 4 个文案一致、
+ * 1 个客户端根本没有（界面直接显示英文 `unreadable`）、还有 2 个原因两边都没有文案。
  *
- * 定义顺序是刻意摆正的：DELETE_OPTIONS 必须早于 optionsFor。
- * 旧 bundle 里 optionsFor 在被定义之前就引用了后文才 `const` 初始化的
- * DELETE_OPTIONS，只因为「它只在渲染期被调用」才侥幸没炸（TDZ 陷阱）。
- * 这里不再依赖调用时机。
+ * 现在文案、选项、删除类判定、可修复判定全部来自 `src/domain/cases.js` ——
+ * 客户端与宿主端**打包的是同一个文件**，物理上不可能再漂。
  */
 
-/** 会话相对本机 / 远端的四种状态 → 界面说法 */
-export const STATE_LABEL = { same: '一致', differs: '与远端不同', 'remote-only': '仅远端', 'local-only': '仅本机' };
-
-/** 待裁决原因的文案（与宿主端 holdReasonText 保持一致的说法） */
-export const REASON_LABEL = {
-  'divergent-session-history': '会话双方均有新增内容，无法拼接',
-  'header-mismatch': '会话表头不一致',
-  unreadable: '会话日志无法解析',
-  'corrupt-session-log': '会话日志已损坏（seq 不连续或重复）',
-  'text-overlap': '文件双方修改同一位置',
-  'binary-both-changed': '二进制文件双方均已修改',
-  'no-common-base': '无共同历史，无法判定改动来源',
-  'delete-local': '本机已删除，远端未修改',
-  'remote-deleted': '远端已删除，本机未修改',
-  'delete-modify': '本机已删除，远端已修改',
-  'modify-delete': '远端已删除，本机已修改',
-};
-
-/** 删除类冲突（不能用「保留本机 / 采用远端 / 两边都留」三选一解决） */
-export const DELETE_REASONS = ['delete-local', 'remote-deleted', 'delete-modify', 'modify-delete'];
-
-export function isDeleteReason(r) {
-  return DELETE_REASONS.includes(r);
-}
-
-/** 内容类冲突的三选一 */
-const CONTENT_OPTIONS = [
-  { value: 'local', label: '保留本机' },
-  { value: 'remote', label: '采用远端' },
-  { value: 'both', label: '两边都留' },
-];
+import {
+  caseLabel,
+  caseCode,
+  isDeleteReason,
+  isRepairableReason,
+  optionsFor as optionsForReason,
+  DECISIONS,
+} from '../../domain/cases.js';
 
 /**
- * 删除类的两种选择在不同状态下含义完全不同，所以每个原因给一组自己的说法，
- * 免得「删除 / 保留」在不同场景里被理解成不同的事。
- * （定义在 optionsFor 之前 —— 见文件头。）
+ * 会话列表的四种状态文案。
+ * 注意：这是"某个会话相对远端"的概览状态，与单元状态 A1..A13 **不是一回事**
+ * （后者由宿主端算好、随 `unitStates` 下发，客户端不重算）。
  */
-const DELETE_OPTIONS = {
-  'delete-local': [{ value: 'delete', label: '同步删除到远端' }, { value: 'keep', label: '仅本机删除' }],
-  'delete-modify': [{ value: 'delete', label: '保留删除' }, { value: 'keep', label: '采用远端版本' }],
-  'modify-delete': [{ value: 'delete', label: '接受删除' }, { value: 'keep', label: '保留本机版本' }],
-  'remote-deleted': [{ value: 'delete', label: '本机同时删除' }, { value: 'keep', label: '本机保留' }],
-};
+export const STATE_LABEL = { same: '一致', differs: '与远端不同', 'remote-only': '仅远端', 'local-only': '仅本机' };
 
-/** 「一键全部设为」按钮上的统称（删除类的具体含义随冲突状态而定，卡片上会给出各自说法） */
-export const BULK_LABEL = { local: '保留本机', remote: '采用远端', both: '两边都留', delete: '删除', keep: '保留' };
+/** 待裁决原因的界面文案（来自登记表；未知原因原样显示，绝不吞掉信息） */
+export const reasonLabel = caseLabel;
 
-/** 某个冲突可选的裁决 */
+/** 情形代号，显示在卡片副标题上：用户报障时念这一串就能直达登记表 */
+export const reasonCode = caseCode;
+
+/** 「一键全部设为」按钮上的统称（与卡片上的选项文案同源） */
+export const BULK_LABEL = DECISIONS;
+
+/** 某个冲突可选的裁决（`{ value, label, effect }`，与宿主端校验用的是同一份） */
 export function optionsFor(conflict) {
-  return isDeleteReason(conflict.reason)
-    ? DELETE_OPTIONS[conflict.reason] || [{ value: 'delete', label: '删除' }, { value: 'keep', label: '保留' }]
-    : CONTENT_OPTIONS;
+  return optionsForReason(conflict.reason);
 }
+
+export { isDeleteReason, isRepairableReason };

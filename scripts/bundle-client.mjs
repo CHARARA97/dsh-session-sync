@@ -52,14 +52,21 @@ function resolveModuleId(fromId, spec) {
   return './' + out.join('/');
 }
 
+/** `{imported, local}` → 解构写法 `a` 或 `a: b` */
+function destructure(n) {
+  return n.imported === n.local ? n.imported : `${n.imported}: ${n.local}`;
+}
+
 /** 解析一行（或已拼成一行的）import；不是 import 语句返回 null，是但不支持则抛错 */
 function parseImport(trimmed, file, lineNo) {
   let m = IMPORT_NAMED.exec(trimmed);
   if (m) {
-    const names = m[1].split(',').map((s) => s.trim()).filter(Boolean);
-    for (const n of names) {
-      if (!/^[A-Za-z_$][\w$]*$/.test(n)) throw new Error(`${file}:${lineNo} 不支持 import 里的 "${n}"（只支持普通命名导入，不支持 as 重命名）`);
-    }
+    const parts = m[1].split(',').map((s) => s.trim()).filter(Boolean);
+    const names = parts.map((part) => {
+      const as = /^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(part);
+      if (!as) throw new Error(`${file}:${lineNo} 无法解析 import 里的 "${part}"`);
+      return { imported: as[1], local: as[2] || as[1] };
+    });
     return { kind: 'named', names, spec: m[3] };
   }
   m = IMPORT_DEFAULT.exec(trimmed);
@@ -78,10 +85,12 @@ function parseExport(trimmed) {
   m = EXPORT_LIST.exec(trimmed);
   if (m) {
     const raw = m[1].split(',').map((s) => s.trim()).filter(Boolean);
-    for (const n of raw) {
-      if (!/^[A-Za-z_$][\w$]*$/.test(n)) throw new Error(`不支持 export { ... } 里的 "${n}"（不支持 as 重命名）`);
-    }
-    return { kind: 'list', names: raw };
+    const entries = raw.map((part) => {
+      const as = /^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(part);
+      if (!as) throw new Error(`无法解析 export { ... } 里的 "${part}"`);
+      return { local: as[1], exported: as[2] || as[1] };
+    });
+    return { kind: 'list', entries };
   }
   return null;
 }
@@ -132,7 +141,11 @@ function parseModule(source, file) {
     const exp = parseExport(trimmed);
     if (exp) {
       if (exp.kind === 'list') {
-        for (const n of exp.names) exports.push(n);
+        for (const e of exp.entries) {
+          exports.push(e.exported);
+          // `export { a as b }` 在包装函数里等价于 `const b = a;` + 导出 b
+          if (e.local !== e.exported) body.push(`const ${e.exported} = ${e.local};`);
+        }
       } else {
         exports.push(exp.name);
         body.push(line.replace(/^(\s*)export\s+/, '$1'));
@@ -198,14 +211,14 @@ function renderImport(imp, fromId, file, lineNo) {
   const spec = imp.spec;
   if (!spec.startsWith('.')) {
     // 宿主模块：原样交给 factory 的 require
-    if (imp.kind === 'named') return `const { ${imp.names.join(', ')} } = require(${JSON.stringify(spec)});`;
+    if (imp.kind === 'named') return `const { ${imp.names.map(destructure).join(', ')} } = require(${JSON.stringify(spec)});`;
     return `const ${imp.names[0]} = require(${JSON.stringify(spec)});`;
   }
   const id = resolveModuleId(fromId, spec);
   if (!id) throw new Error(`${file}:${lineNo} 无法解析 import "${spec}"`);
   if (imp.kind === 'default') return `const ${imp.names[0]} = __req(${JSON.stringify(id)}).default;`;
   if (imp.kind === 'ns') return `const ${imp.names[0]} = __req(${JSON.stringify(id)});`;
-  return `const { ${imp.names.join(', ')} } = __req(${JSON.stringify(id)});`;
+  return `const { ${imp.names.map(destructure).join(', ')} } = __req(${JSON.stringify(id)});`;
 }
 
 /**

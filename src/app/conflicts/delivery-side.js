@@ -11,6 +11,7 @@ import { normRel } from '../../shared/paths.js';
 import { ts, clip } from '../../shared/format.js';
 import { decisionKey } from '../../domain/decisions.js';
 import { DELETE_REASONS } from '../../domain/unit.js';
+import { EFFECTS, effectOf, caseCode } from '../../domain/cases.js';
 import { readBlob, ok } from '../git.js';
 
 /**
@@ -46,54 +47,63 @@ export function createDeliverySide({
 
     for (const c of conflicts) {
       const choice = choiceMap.get(c.id);
-      const isDelete = DELETE_REASONS.includes(String(c.reason));
       const key = decisionKey(c.repo, c.path);
+      const isDelete = DELETE_REASONS.includes(String(c.reason));
 
-      if (isDelete) {
-        // 删除类：同一个选项在不同状态下的含义不同，必须按 reason 精确执行
-        remember.set(key, choice);
-        // 远端可能早就没有这个文件了（别的机器先删过，或这条记录已经过期）。
+      // 删除类的决定必须记住：删除只在推送侧真正交付，不记的话每次推送都会重问
+      if (isDelete) remember.set(key, choice);
+
+      // **只按 effect 分派**，不再按 reason 写 if/else。
+      // 以前这里对删除类用 `else` 兜底，`modify-delete` 收到 `local` 会走成
+      // 「接受删除」并删掉本机文件 —— 现在非法组合在入口就被 assertChoice 挡掉，
+      // 而每个合法组合的语义只由 cases.js 的 effect 决定。
+      const effect = effectOf(c.reason, choice);
+
+      if (effect === EFFECTS.PUSH_DELETE) {
+        // 远端可能早就没有这个文件了（别的机器先删过，或记录已过期）。
         // 那时再"交付删除"无事可做，会让整次裁决以"无可交付内容"失败。
-        const goneFromRemote = async () => !ok(await git.run(['cat-file', '-e', `${ref}:${c.path}`]));
-
-        if (c.reason === 'delete-local') {          // 本机删了、main 没动
-          if (choice === 'delete') {
-            if (await goneFromRemote()) log.info('resolve', `${c.path}：远端已经没有它了，无需再交付删除。`);
-            else { forced.set(c.path, 'delete'); log.info('resolve', `${c.path}：将删除同步至远端。`); }
-          } else log.info('resolve', `${c.path}：远端保持原样，本机继续不含该文件。`);
-        } else if (c.reason === 'delete-modify') {  // 本机删了、main 又改了
-          if (choice === 'delete') {
-            if (await goneFromRemote()) log.info('resolve', `${c.path}：远端已经没有它了，无需再交付删除。`);
-            else { forced.set(c.path, 'delete'); log.info('resolve', `${c.path}：保留删除，并同步至远端。`); }
-          } else { takeRemote.push({ c, both: false }); log.info('resolve', `${c.path}：采用远端版本。`); }
-        } else if (c.reason === 'modify-delete') {  // main 删了、本机又改了
-          if (choice === 'keep') { forced.set(c.path, 'ours'); log.info('resolve', `${c.path}：保留本机版本并推送至远端。`); }
-          else { takeRemote.push({ c, both: false }); log.info('resolve', `${c.path}：接受删除，本机同时删除。`); }
-        } else {                                   // remote-deleted：main 删了、本机没动
-          if (choice === 'delete') { takeRemote.push({ c, both: false }); log.info('resolve', `${c.path}：本机同时删除。`); }
-          else log.info('resolve', `${c.path}：本机保留，远端保持已删除。`);
+        const goneFromRemote = !ok(await git.run(['cat-file', '-e', `${ref}:${c.path}`]));
+        if (goneFromRemote) {
+          log.info('resolve', `${c.path}：远端已经没有它了，无需再交付删除。`);
+        } else {
+          forced.set(c.path, 'delete');
+          log.info('resolve', `${c.path}：将删除同步至远端。`);
         }
         continue;
       }
 
-      if (choice === 'local') {
-        // 「保留本机」= 把本机这一版交付给 main，**不是删除**
-        forced.set(c.path, 'ours');
-        log.info('resolve', `${c.path}：按裁决将本机版本交付至远端。`);
+      if (effect === EFFECTS.ACCEPT_DELETE) {
+        takeRemote.push({ c, both: false });
+        log.info('resolve', `${c.path}：接受删除，本机同时删除。`);
         continue;
       }
-      if (choice === 'remote') {
+
+      if (effect === EFFECTS.KEEP_LOCAL) {
+        forced.set(c.path, 'ours');
+        log.info('resolve', `${c.path}：按裁决保留本机版本，交付至远端。`);
+        continue;
+      }
+
+      if (effect === EFFECTS.TAKE_REMOTE) {
         takeRemote.push({ c, both: false });
         log.info('resolve', `${c.path}：采用远端版本覆盖本机。`);
         continue;
       }
-      if (choice === 'both') {
+
+      if (effect === EFFECTS.BOTH) {
         forced.set(c.path, 'ours');
         takeRemote.push({ c, both: true });
         log.info('resolve', `${c.path}：本机版本交付至远端，同时将远端版本保留到本机。`);
         continue;
       }
-      // keep / 未知选择：什么都不做（main 保持原样，本机保持原样）
+
+      if (effect === EFFECTS.KEEP_AS_IS) {
+        log.info('resolve', `${c.path}：双方保持现状（远端不动，本机也不动）。`);
+        continue;
+      }
+
+      // 走到这里说明登记表与实现不同步（校验已挡掉非法组合）
+      result.errors.push(`${c.path}: 情形 ${caseCode(c.reason)} 的裁决「${choice}」没有对应的推送侧实现。`);
     }
 
     // 采用远端：落到本机工作树

@@ -3,23 +3,27 @@
  */
 import { h } from '../react.js';
 import { Segmented } from './Segmented.js';
-import { REASON_LABEL, isDeleteReason, optionsFor } from '../conflict-options.js';
+import {
+  reasonLabel, reasonCode, isDeleteReason, isRepairableReason, optionsFor,
+} from '../conflict-options.js';
 import { fmtSize } from '../format.js';
 
 export function ConflictCard({ conflict, decisions, onDecide, onPreview, preview, repair, onRepair, onRepairApply }) {
       const choice = decisions[conflict.id];
       const p = preview && preview.id === conflict.id ? preview.data : null;
-      const reason = REASON_LABEL[conflict.reason] || conflict.reason;
+      const reason = reasonLabel(conflict.reason);
+      const code = reasonCode(conflict.reason);
       // 日志损坏不能用「保留本机 / 采用远端」解决 —— 两个版本都可能打不开。
       // 唯一安全的修法是截断到最后一个合法前缀（不触碰 seq 编号，引用不会错位）。
-      const broken = conflict.reason === 'corrupt-session-log' || conflict.reason === 'unreadable';
+      // 「可修复」这个判定也来自登记表，不在这里再写一份原因清单
+      const broken = isRepairableReason(conflict.reason);
       const mine = repair && repair.rel === conflict.path ? repair : null;
       const fmtTime = (t) => (typeof t === 'number' ? new Date(t).toLocaleString() : '—');
       const options = optionsFor(conflict);
       return h('div', { className: 'dcs-cf' },
         h('div', { className: 'dcs-cf-h', title: conflict.path }, conflict.title || conflict.path),
         h('div', { className: 'dcs-t2' },
-          `${conflict.repo === 'main' ? '主数据' : '工作区'} · ${reason} · ${conflict.path}`),
+          `${conflict.repo === 'main' ? '主数据' : '工作区'}${code ? ` · ${code}` : ''} · ${reason} · ${conflict.path}`),
         isDeleteReason(conflict.reason) ? h('div', { className: 'dcs-note' }, '删除类裁决的两种选择分别对应「删除」与「保持现状」，建议先查看两侧内容。') : null,
         broken ? h('div', { className: 'dcs-note' }, '日志已损坏（seq 不连续或重复），DSH 会拒绝加载整个会话。修法是截断到最后一个合法的前缀 —— 保留的部分一定完好，代价是对话会在某处提前结束。') : null,
         broken ? h('div', { className: 'dcs-row', style: { marginTop: 8 } },

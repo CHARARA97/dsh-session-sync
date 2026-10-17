@@ -20,6 +20,7 @@ import {
 } from '../../shared/dsh-layout.js';
 import { decodeSessionLog, rewriteSessionId } from '../../domain/session-log.js';
 import { readBlob, ok } from '../git.js';
+import { caseCode } from '../../domain/cases.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, host:object, home:string,
@@ -92,6 +93,9 @@ export function createConflictStore({
 
     const conflict = {
       id,
+      // 稳定代号：用户报障时念「CC-13」就能直达 src/domain/cases.js 里那一条。
+      // 没有登记的情形会是 null —— 这本身就是个信号，守卫测试会拦。
+      code: caseCode(rec.reason),
       repo: rec.repo,
       side: rec.side || 'pull',
       path: normRel(rec.relPath),

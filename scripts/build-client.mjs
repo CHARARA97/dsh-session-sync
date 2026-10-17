@@ -28,6 +28,8 @@ import { renderShell, CLIENT_BUNDLE_ID } from './client-shell.mjs';
 import { bundleClientSources } from './bundle-client.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SRC_ROOT = path.join(root, 'src');
+const ENTRY_ID = './interfaces/client/entry.js';
 const CLIENT_SRC_ROOT = path.join(root, 'src', 'interfaces', 'client');
 const CLIENT_OUTFILE = path.join(root, 'client.js');
 
@@ -70,7 +72,10 @@ async function buildWithEsbuild(esbuild) {
 }
 
 function buildWithBundler() {
-  return bundleClientSources({ clientRoot: CLIENT_SRC_ROOT });
+  // 打包根取 src/（而不是 src/interfaces/client/）：客户端允许依赖 domain 与 shared
+  // （见 docs/architecture.md 的分层规则），把根限制在客户端目录会逼着我们复制一份
+  // 冲突情形登记表 —— 那正是这次要消灭的东西。
+  return bundleClientSources({ clientRoot: SRC_ROOT, entryId: ENTRY_ID });
 }
 
 function assertShape(code) {

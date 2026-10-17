@@ -172,7 +172,9 @@ export async function planDelivery(snapshot, deps) {
           plan.overlays.push({ unit, content: m.content, mode: unit.ours.mode });
           overlaid.add(unit.path);
         } else {
-          plan.holds.push({ unit, reason: m.reason, detail: m.detail });
+          // m.reason 理论上总有值；万一没有，用登记的 no-common-base 兜底，
+          // 不许出现 reason=undefined（那会让界面显示空白、日志无从检索）
+          plan.holds.push({ unit, reason: m.reason || 'no-common-base', detail: m.detail });
           heldPaths.add(unit.path);
         }
         break;
@@ -261,7 +263,9 @@ export async function planRetrieval(snapshot, deps) {
           plan.contentMerges.push({ unit, content: m.content });
         } else {
           plan.protects.push(unit.path);
-          plan.holds.push({ unit, reason: m.reason, detail: m.detail });
+          // m.reason 理论上总有值；万一没有，用登记的 no-common-base 兜底，
+          // 不许出现 reason=undefined（那会让界面显示空白、日志无从检索）
+          plan.holds.push({ unit, reason: m.reason || 'no-common-base', detail: m.detail });
         }
         break;
       }

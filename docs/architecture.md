@@ -188,6 +188,7 @@ locale/
 
 | 模块 | 职责 | 关键导出 |
 | --- | --- | --- |
+| `cases.js` | **情形登记表**：冲突情形（`CC-01`…`CC-13`）、裁决选项与语义效果、其它情形族的目录 | `CONFLICT_CASES`、`assertChoice`、`effectOf`、`familiesOf` |
 | `classify.js` | 规格表 A：`(B, L, R)` → `A1..A13`；状态文案与排序权重 | `classifyState`、`STATE_LABEL`、`NEEDS_DECISION_STATES`、`STATE_RANK` |
 | `unit.js` | 单元类型判定、二进制判据、停手原因文案 | `unitKindOf`、`looksBinary`、`holdReasonText`、`HOLD_REASONS`、`DELETE_REASONS`、`isSessionLogPath` |
 | `session-log.js` | 表头 / 解码 / seq 校验 / 严格后缀合并 / 换 id | `decodeSessionLog`、`validateSessionLog`、`inspectSessionLog`、`mergeSessionLog`、`rewriteSessionId`、`encodeSessionText` |
@@ -371,3 +372,43 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
 **为什么把「400 行」写死**：这次重构的起点就是一个 3117 行的类，
 而把同一套策略抄了四份的代价是两次真实的数据事故。
 行数上限不是审美，是为了让「新加一个分支」这种事没法再悄悄散到四个地方。
+
+## 12. 追溯：从现象到唯一处置点
+
+**第一步永远是拿到一个 key**（情形代号 / 状态码 / 结果码），然后 `grep`：
+
+| 你看到的现象 | 拿到的 key | grep 之后落到 |
+| --- | --- | --- |
+| 冲突卡片上说"远端已删除，本机已修改" | 卡片副标题里的 `CC-13` | `src/domain/cases.js` 里那一条 → `options` / `effect` → 两侧唯一实现 |
+| 过程日志里"…停手等裁决（divergent-session-history）" | `CC-01` | 同上 |
+| 日志里"本机日志被改回更旧的版本" | `shorter`（`verifyAfterWrite`） | `domain/session-guard.js` 的 `verifyAfterWrite` |
+| 界面"条目状态"显示某个状态 | `A1..A13` / `IGNORED` | `domain/classify.js` 的 `classifyState` |
+| 取回时提示"远端尚无可用分支 / 本机无提交" | `no-remote` / `no-local` | `CASE_FAMILIES.repoState` → `app/snapshot.js` 的 `readSnapshot` |
+| 一次操作的结果摘要不对 | `pushed` / `pulled` / `upToDate` / … | `shared/summarize.js` |
+| 不确定某个 export 还有没有人用 | — | `node tests/unit/exports.test.mjs` |
+
+**为什么这样能定位到"唯一"处置点**：
+
+```
+现象 ──► CC-13 ──► cases.js: options=[delete→accept-delete, keep→keep-local]
+                        │
+                        ├─► 推送侧：app/conflicts/delivery-side.js 里 effect === ACCEPT_DELETE / KEEP_LOCAL
+                        └─► 取回侧：app/conflicts/pull-side.js   里同名 effect
+```
+
+两侧**不再按 reason 写分支**，而是按 `effect` 分派。所以"某个情形该怎么处理"只有一处定义（登记表），
+两侧各自只有"某个 effect 怎么落地"这一份实现。新加一种情形时：
+改 `cases.js` 一条 → 若引入了新 effect 才需要动两侧 → 守卫测试会立刻告诉你缺了什么。
+
+**三道防线**（都在 `tests/unit/cases.test.mjs`）：
+
+1. 代码里出现的每个 `reason:` 字面量都必须属于某个已登记的情形族；
+2. 冲突产生处给出的原因必须是 `CONFLICT_CASES` 的键（否则界面显示英文代号、入口无法校验）；
+3. 每条登记都必须有 `CC-xx` / 界面文案 / 日志文案 / 选项 / 效果，且 `(情形, 裁决)` 只有一种解释。
+
+**入口校验**：`resolveConflicts` 在动任何文件之前调用 `assertChoice(reason, choice)`，
+非法组合整批拒绝并带上 `CC-xx`。这一次校验封死了一条真实的数据丢失路径：
+以前推送侧对删除类情形用 `else` 兜底，`modify-delete` 收到 `local` 会走成"接受删除"，
+把本机文件删掉（取回侧对同一输入却是"保留本机"）。回归测试见
+`tests/unit/resolve.test.mjs` 的「删除类情形收到「保留本机」时整批拒绝，且一个文件都不动」——
+该测试在修复前失败、修复后通过。

@@ -13,6 +13,7 @@ import { normRel } from '../../shared/paths.js';
 import { ts, clip } from '../../shared/format.js';
 import { decisionKey } from '../../domain/decisions.js';
 import { DELETE_REASONS } from '../../domain/unit.js';
+import { EFFECTS, effectOf, caseCode } from '../../domain/cases.js';
 import { ok } from '../git.js';
 
 /**
@@ -67,14 +68,21 @@ export function createPullSide({
         const rel = c.path;
         const label = c.title ? `「${c.title}」` : rel;
 
-        if (choice === 'local') {
+        const effect = effectOf(c.reason, choice);
+        const isDelete = DELETE_REASONS.includes(String(c.reason));
+
+        // 删除类的决定必须记住：删除只在推送侧被真正交付，
+        // 不记的话这里只是把路径从索引里摘掉，远端始终没收到删除，下次还会重问。
+        if (isDelete) setUnitDecision(decisionKey(repo, rel), choice === 'delete' ? 'delete' : 'keep');
+
+        if (effect === EFFECTS.KEEP_LOCAL) {
           if (mergeStarted) { await gitFn(['checkout', '--ours', '--', rel]); await gitFn(['add', '--', rel]); }
           log.info('resolve', `${kindLabel} ${rel}${c.title ? ` ${label}` : ''}：保留本机版本。`);
           result.resolved.push({ id: c.id, choice });
           continue;
         }
 
-        if (choice === 'remote') {
+        if (effect === EFFECTS.TAKE_REMOTE) {
           if (mergeStarted) { await gitFn(['checkout', '--theirs', '--', rel]); await gitFn(['add', '--', rel]); }
           else if (c.theirsCopy) copyPendingFile(pending, c.theirsCopy, path.join(workdir, rel));
           log.info('resolve', `${kindLabel} ${rel}${c.title ? ` ${label}` : ''}：采用远端版本。`);
@@ -82,30 +90,24 @@ export function createPullSide({
           continue;
         }
 
-        // 删除类裁决。必须把决定记下来：删除只会在**推送侧**被真正交付，
-        // 不记的话这里只是把路径从索引里摘掉，远端始终没收到删除，下次还会重问。
-        if (choice === 'delete' || choice === 'keep') {
-          if (!DELETE_REASONS.includes(String(c.reason))) {
-            result.errors.push(`${rel}: 这个冲突不支持「${choice === 'delete' ? '删除' : '保留'}」这种裁决。`);
-            log.error('resolve', `${rel}：${c.reason} 不支持删除类裁决。`);
-            continue;
-          }
-          setUnitDecision(decisionKey(repo, rel), choice);
-          if (choice === 'delete') {
-            // 不再跟踪它（本机文件留在磁盘上，只是不进版本库）
-            await gitFn(['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--', rel]);
-            log.info('resolve', `${kindLabel} ${rel}：已按裁决不再跟踪它，删除将在下次推送时交付给远端。`);
-          } else {
-            // 撤销本机的删除：把远端那一份放回来
-            await gitFn(['checkout', ref, '--', rel]);
-            await gitFn(['add', '--', rel]);
-            log.info('resolve', `${kindLabel} ${rel}：按裁决保留它，本机的删除已撤销。`);
-          }
+        // 删除在取回侧只做两件事：不再跟踪它 / 记下决定。
+        // 真正的"把删除交付到远端"发生在下一次推送（见 delivery-side 的 PUSH_DELETE）。
+        if (effect === EFFECTS.PUSH_DELETE || effect === EFFECTS.ACCEPT_DELETE) {
+          await gitFn(['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--', rel]);
+          log.info('resolve', `${kindLabel} ${rel}：已按裁决不再跟踪它，删除将在下次推送时交付给远端。`);
           result.resolved.push({ id: c.id, choice });
           continue;
         }
 
-        // both：两边都留
+        if (effect === EFFECTS.KEEP_AS_IS) {
+          // 双方都保持现状：不 checkout、不 rm —— 旧实现会在这里对"远端已不存在"的路径
+          // 执行 `checkout <ref> -- <path>` 并静默失败，看着像做了什么其实什么都没做。
+          log.info('resolve', `${kindLabel} ${rel}：双方保持现状。`);
+          result.resolved.push({ id: c.id, choice });
+          continue;
+        }
+
+        if (effect === EFFECTS.BOTH) {
         if (c.kind === 'session-log' && c.sessionId) {
           if (mergeStarted) { await gitFn(['checkout', '--ours', '--', rel]); await gitFn(['add', '--', rel]); }
           let newId = null;
@@ -148,7 +150,12 @@ export function createPullSide({
           log.info('resolve', `${kindLabel} ${rel}：本机版本保留，远端版本另存为 ${copyRel}。`);
           result.both.push({ id: c.id, newPath: copyRel });
         }
-        result.resolved.push({ id: c.id, choice });
+          result.resolved.push({ id: c.id, choice });
+          continue;
+        }
+
+        // 走到这里说明登记表与实现不同步（入口校验已经挡掉非法组合）
+        result.errors.push(`${rel}: 情形 ${caseCode(c.reason)} 的裁决「${choice}」没有对应的取回侧实现。`);
       }
 
       // 兜底：这次没裁决、以及 git 报出的没预判到的冲突，一律恢复本机版本。
