@@ -107,6 +107,11 @@ chat_sync  action: repair   path: sessions/<slug>/<id>/session.v4.jsonl.zstd
 本插件以 Cordis bundle 形式装在 DSH 的 profile 里，源码仓库是
 <https://github.com/CHARARA97/dsh-session-sync>，包名 `@charara97/dsh-session-sync`。
 
+> **运行要求：Node >= 22.15.0**（或 >= 23.8.0）。
+> 会话日志是 zstd 压缩的多帧文件，而 `node:zlib` 的 zstd API 自 22.15 / 23.8 起才提供。
+> 更旧的 Node 无法解码会话日志，同步会把每个会话都当成损坏 ——
+> `npm test` 与运行时都会明确报出这一条，不会让你去猜。
+
 两种安装方式，任选其一。
 
 **从 npm 装**（发布在 <https://www.npmjs.com/package/@charara97/dsh-session-sync>）：

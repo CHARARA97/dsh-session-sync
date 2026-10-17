@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "build": "node scripts/build-client.mjs",
-    "pretest": "node scripts/build-client.mjs",
+    "pretest": "node scripts/check-runtime.mjs && node scripts/build-client.mjs",
     "test": "for f in tests/unit/*.test.mjs tests/contract/*.test.mjs tests/integration/*.test.mjs tests/client/*.test.mjs; do if [ -f \"$f\" ]; then echo \"=== $f\"; node \"$f\" || exit 1; fi; done",
     "parity": "node scripts/parity-real-home.mjs && node scripts/parity-fixture.mjs",
     "prepublishOnly": "npm test"
@@ -35,7 +35,7 @@
     }
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.15.0"
   },
   "license": "MIT",
   "repository": {
