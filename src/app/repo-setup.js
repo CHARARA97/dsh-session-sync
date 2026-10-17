@@ -64,7 +64,12 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
           fs.write(p, cur.replace(/\s*$/, '') + '\n' + rule + '\n');
         }
       }
-    } catch { /* 属性写失败不阻断同步 */ }
+    } catch (e) {
+      // 不阻断同步，但**必须说出来**：没有这条属性，git 可能在合并时对会话日志做行级合并，
+      // 而 seq/turn/step 是格式自身的关系，混排出来的日志 DSH 直接打不开。
+      log('warn', `写 .git/info/attributes 失败（${String(e?.message || e)}）：`
+        + '会话日志可能被 git 行级合并，建议手动加上 `sessions/**/session*.jsonl* -merge`。');
+    }
 
     // .gitignore：不存在就生成；已存在（例如从旧插件迁移过来）只补上必须排除的条目，
     // **绝不整份重写** —— 用户手工加过的规则必须留着。
@@ -81,7 +86,13 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
             cur.replace(/\s*$/, '\n') + '\n# 由 dsh-chat-sync 补上（同步引擎自身状态）\n' + missing.join('\n') + '\n',
           );
         }
-      } catch { /* ignore 写不进去不阻断 */ }
+      } catch (e) {
+        // 这条比看起来严重：补不上的条目里包含 `.credentials.yaml` 与
+        // `profiles/*/package.json`（含本机绝对路径）。不阻断同步，但必须让用户知道
+        // 这些东西这次可能会被提交上去。
+        log('warn', `补写 .gitignore 失败（${String(e?.message || e)}）：`
+          + '机器本地文件（.credentials.yaml、profile 清单等）本次可能被提交，请手工确认 .gitignore。');
+      }
     }
 
     // 把混进索引的机器本地文件移出跟踪（文件保留）
@@ -90,7 +101,10 @@ export function createRepoSetup({ git, fs, stores, home, log = () => {} }) {
       if (ok(ls) && String(ls.out).trim()) {
         await g(['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', '--', ...MACHINE_LOCAL_TRACKED]);
       }
-    } catch { /* ignore */ }
+    } catch (e) {
+      log('warn', `无法把机器本地文件移出 git 索引（${String(e?.message || e)}）：`
+        + '它们这次可能仍会被提交（例如 .credentials.yaml、profile 清单）。');
+    }
 
     return { ok: true };
   }

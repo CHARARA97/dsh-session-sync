@@ -314,6 +314,25 @@ npm run build                   # 只重建 client.js
 
 「新代码该放哪里」见 [docs/architecture.md](docs/architecture.md) 第 10 节的决策表。
 
+### 行为等价性对拍（重构/大改后跑一次）
+
+```sh
+npm run parity
+```
+
+两个脚本，都是**只读**、都只碰临时目录与你自己机器的 `~/.dsh`：
+
+| 脚本 | 它回答什么 |
+| --- | --- |
+| `scripts/parity-real-home.mjs` | 在**真实数据**上（51 个会话、13 个工作区、几百兆历史），新引擎的 `status` / `unitStates` / `config` / `localSessions` / 工作区路径解析与旧引擎**逐字段相同** |
+| `scripts/parity-fixture.mjs` | 用**从真实 `~/.dsh` 拷出来的会话日志**造出 A2/A3/A4/A6/A7/A9 六种状态，再让两个引擎各自判定并逐条比较 |
+
+第二个脚本会先断言"夹具**确实覆盖**了这六种状态"——否则「两边都是空表」也会假绿，
+这是这个仓库自己踩过的坑（见 [docs/HANDOFF.md](docs/HANDOFF.md) 4.4）。
+
+两个脚本在找不到旧引擎（`../dsh-chat-sync`）或真实 `~/.dsh` 时会**跳过并退出 0**，
+所以迁移完成、旧目录删掉之后它们会自然失效，不会变成负担。
+
 - **engine / delivery**：在临时目录里造两台「机器」和一个裸仓库当远端。
   delivery 那套专门验证：本端落后时仍可推送、推送后 main 同时具备双方内容而本机工作树未变、
   本端永不分叉、被忽略的会话不参与同步且不阻塞其他条目交付。

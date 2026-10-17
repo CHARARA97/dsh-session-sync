@@ -121,7 +121,12 @@ export function createPullSide({
                 registerSessionInWorkspace(c.sessionId, newId);
               }
             }
-          } catch { newRel = null; }
+          } catch (e) {
+            // 失败原因不一定是"日志无法解析"（可能是 add 失败、写盘失败……），
+            // 打日志说真话，界面上那句概括留给用户看。
+            newRel = null;
+            log.warn('resolve', `${rel}: 导入远端会话时出错：${String(e?.message || e)}`);
+          }
           if (newRel) {
             log.info('resolve', `${kindLabel} 会话 ${label}：本机版本保留，远端版本已导入为新会话 ${newId}。`);
             result.both.push({ id: c.id, newSessionId: newId, newPath: newRel });

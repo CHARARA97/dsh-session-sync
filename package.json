@@ -7,7 +7,8 @@
   "scripts": {
     "build": "node scripts/build-client.mjs",
     "pretest": "node scripts/build-client.mjs",
-    "test": "for f in tests/unit/*.test.mjs tests/contract/*.test.mjs tests/integration/*.test.mjs tests/client/*.test.mjs; do if [ -f \"$f\" ]; then echo \"=== $f\"; node \"$f\" || exit 1; fi; done"
+    "test": "for f in tests/unit/*.test.mjs tests/contract/*.test.mjs tests/integration/*.test.mjs tests/client/*.test.mjs; do if [ -f \"$f\" ]; then echo \"=== $f\"; node \"$f\" || exit 1; fi; done",
+    "parity": "node scripts/parity-real-home.mjs && node scripts/parity-fixture.mjs"
   },
   "icon": "./icon.svg",
   "meta": {
