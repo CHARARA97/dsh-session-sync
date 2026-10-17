@@ -8,7 +8,9 @@
  * 于是"2 个工作区失败"被显示成成功色。
  */
 import { randomUUID } from 'node:crypto';
-import { summarize } from '../shared/summarize.js';
+import { summarize } from './summarize.js';
+import { operationOk } from '../domain/outcomes.js';
+import { MESSAGES } from '../shared/messages.js';
 
 /**
  * @param {{git:object, stores:object, reporter:object,
@@ -31,7 +33,7 @@ export function createRunManager({ git, stores, reporter, recoverInterruptedMerg
       if (inFlight) {
         return Promise.resolve({
           ok: false,
-          error: '已有同步任务进行中，请稍后重试。',
+          error: MESSAGES.BUSY,
           runId: currentRun?.runId || null,
         });
       }
@@ -47,9 +49,9 @@ export function createRunManager({ git, stores, reporter, recoverInterruptedMerg
       const p = (async () => {
         try {
           const cfg = stores.loadConfig();
-          if (git.gitMissing()) throw new Error('本机没有找到 git，请先安装 Git 后重试。');
+          if (git.gitMissing()) throw new Error(MESSAGES.GIT_MISSING);
           const probe = await git.run(['--version'], { timeoutMs: 20000 });
-          if (probe.code !== 0) throw new Error('本机没有找到 git，请先安装 Git 后重试。');
+          if (probe.code !== 0) throw new Error(MESSAGES.GIT_MISSING);
 
           // 上一次可能被中断（合并停在半路）—— 先恢复干净再开始
           await recoverInterruptedMerge(run.progress);
@@ -73,7 +75,8 @@ export function createRunManager({ git, stores, reporter, recoverInterruptedMerg
           } else {
             run.progress.done('end', endText);
           }
-          return { ok: !result.error, runId: run.runId, result };
+          // 「这次算不算成功」只有一处判定：主数据 + 工作区结果统一看
+          return { ok: operationOk(result), runId: run.runId, result };
         } catch (e) {
           const msg = String(e?.message || e);
           run.error = msg;
@@ -94,7 +97,7 @@ export function createRunManager({ git, stores, reporter, recoverInterruptedMerg
     /** 供 HTTP `/run` 用：立即返回 runId，操作在后台继续 */
     start(opts) {
       if (inFlight) {
-        return { ok: false, error: '已有同步任务进行中，请稍后重试。', runId: currentRun?.runId || null };
+        return { ok: false, error: MESSAGES.BUSY, runId: currentRun?.runId || null };
       }
       const started = manager.execute(opts); // 故意不 await
       const runId = currentRun?.runId || null;

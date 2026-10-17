@@ -248,7 +248,7 @@ await step('端到端：pushWorkspace 推到 ws/<id>（嵌套仓库不在其中�
   const pushed = await env.sync.pushWorkspace(progress, env.cfg, ws, result, store);
 
   assert.equal(pushed.error, undefined, `推送失败：${pushed.error}`);
-  assert.equal(pushed.pushed, true, '首次推送应成功');
+  assert.equal(pushed.outcome, 'pushed', '首次推送应成功');
   assert.equal(pushed.nested, 1, '应报告 1 个嵌套仓库');
   assert.equal(result.commits.length, 1, '工作区应产生一个本地快照提交');
 
@@ -277,7 +277,8 @@ await step('端到端：pushWorkspace 推到 ws/<id>（嵌套仓库不在其中�
   const pulled = await env.sync.pullWorkspace(pullProgress, env.cfg, ws, store2);
 
   assert.equal(pulled.error, undefined, `取回失败：${pulled.error}`);
-  assert.equal(pulled.pulled, 'ff', `应走快进，实际 ${pulled.pulled}`);
+  assert.equal(pulled.outcome, 'pulled', '应取回');
+  assert.equal(pulled.mode, 'ff', `应走快进，实际 ${pulled.mode}`);
   assert.deepEqual(pulled.applied, ['from-remote.txt'], `applied 不对：${JSON.stringify(pulled.applied)}`);
   assert.equal(fs.readFileSync(path.join(project, 'from-remote.txt'), 'utf8'), 'from remote\n',
     '取回的文件内容不对');
@@ -335,9 +336,9 @@ await step('被忽略的工作区：push 与 pull 都跳过，且不建影子仓
   const push = await env.sync.pushWorkspace(reporter.createLog(), env.cfg, ws, { commits: [] }, env.stores.createPending());
   const pull = await env.sync.pullWorkspace(reporter.createLog(), env.cfg, ws, env.stores.createPending());
 
-  assert.equal(push.ignored, true, 'push 应跳过被忽略的工作区');
+  assert.equal(push.outcome, 'ignored', 'push 应跳过被忽略的工作区');
   assert.equal(push.error, undefined);
-  assert.equal(pull.ignored, true, 'pull 也应跳过被忽略的工作区（规格：不推不拉）');
+  assert.equal(pull.outcome, 'ignored', 'pull 也应跳过被忽略的工作区（规格：不推不拉）');
   assert.equal(pull.error, undefined);
   assert.equal(fs.existsSync(path.join(env.home, 'workspace-repos', ws.id + '.git')), false,
     '被忽略的工作区不该建影子仓库');

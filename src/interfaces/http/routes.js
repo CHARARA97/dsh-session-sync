@@ -14,6 +14,7 @@ import { json, readJsonBody, guard } from './respond.js';
 import { sessionPreview, textPreview } from './preview.js';
 import { normalizeRunArgs } from '../run-args.js';
 import { isSessionLogRel } from '../../shared/dsh-layout.js';
+import { MESSAGES } from '../../shared/messages.js';
 
 /**
  * @param {{webServer:object, services:object, home:string, build:string,
@@ -75,8 +76,8 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
       });
       return;
     }
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
 
     const body = await readJsonBody(req);
     const patch = {};
@@ -126,8 +127,8 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
   /* ================= 工作区本机路径（「换位置」是本机专属设置） ================= */
 
   route('workspace/path', (req, res) => guard(res, async () => {
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
     const body = await readJsonBody(req);
     const id = String(body.workspaceId || '').trim();
     if (!id) throw new Error('缺少 workspaceId。');
@@ -157,8 +158,8 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
       json(res, 200, { ok: true, ignore: services.ignoreConfig(), path: services.ignoreConfigPath() });
       return;
     }
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
 
     const body = await readJsonBody(req);
     const patch = {};
@@ -191,8 +192,8 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
   /* ================= 重新对齐（纯快进，永远安全） ================= */
 
   route('align', (req, res) => guard(res, async () => {
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
     json(res, 200, await services.alignToRemote());
   }));
 
@@ -204,9 +205,9 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
     if (req.method === 'GET') {
       const url = new URL(req.url || '/', 'http://localhost');
       const ws = workspaceByRequest(url.searchParams.get('workspaceId'));
-      if (!ws) throw new Error('未找到该工作区。');
+      if (!ws) throw new Error(MESSAGES.WORKSPACE_NOT_FOUND);
       const realPath = services.resolveWorkspacePath(ws, services.loadConfig()).path;
-      if (!realPath) throw new Error('该工作区在本机无可用路径。');
+      if (!realPath) throw new Error(MESSAGES.WORKSPACE_NO_PATH);
       const p = services.workspaceIgnoreFilePath(realPath);
       json(res, 200, {
         ok: true,
@@ -218,14 +219,14 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
       });
       return;
     }
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
 
     const body = await readJsonBody(req);
     const ws = workspaceByRequest(body.workspaceId);
-    if (!ws) throw new Error('未找到该工作区。');
+    if (!ws) throw new Error(MESSAGES.WORKSPACE_NOT_FOUND);
     const realPath = services.resolveWorkspacePath(ws, services.loadConfig()).path;
-    if (!realPath) throw new Error('该工作区在本机无可用路径。');
+    if (!realPath) throw new Error(MESSAGES.WORKSPACE_NO_PATH);
     if (body.create === true) {
       const p = services.ensureWorkspaceIgnoreFile(realPath, services.loadConfig());
       json(res, 200, { ok: true, path: p, content: services.readWorkspaceIgnoreFile(realPath) });
@@ -244,12 +245,12 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
       json(res, 200, await services.previewSessionRepair(url.searchParams.get('path') || ''));
       return;
     }
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
 
     const body = await readJsonBody(req);
     const p = String(body.path || '').trim();
-    if (!p) throw new Error('缺少 path。');
+    if (!p) throw new Error(MESSAGES.MISSING_PATH);
     if (body.confirm !== true) {
       const preview = await services.previewSessionRepair(p);
       json(res, 200, { ...preview, needConfirm: preview.ok && !preview.alreadyValid });
@@ -261,20 +262,20 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
   /* ================= 显式强制覆盖单个单元 ================= */
 
   route('force', (req, res) => guard(res, async () => {
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
     const body = await readJsonBody(req);
     const p = String(body.path || '').trim();
     const mode = String(body.mode || '').trim();
-    if (!p) throw new Error('缺少 path。');
-    if (mode !== 'pull' && mode !== 'push') throw new Error('mode 仅可为 pull（以远端覆盖本机）或 push（以本机覆盖远端）。');
+    if (!p) throw new Error(MESSAGES.MISSING_PATH);
+    if (mode !== 'pull' && mode !== 'push') throw new Error(MESSAGES.FORCE_MODE);
     json(res, 200, await services.forceUnit(p, mode));
   }));
 
   /* ================= 执行 push / pull ================= */
 
   route('run', (req, res) => guard(res, async () => {
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
     const args = normalizeRunArgs(await readJsonBody(req), 'web');
     json(res, 200, services.start(args));
   }));
@@ -305,7 +306,7 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
   }));
 
   route('pending/preview', (req, res) => guard(res, async () => {
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
     const body = await readJsonBody(req);
     const pending = services.listPending().find((p) => p.id === body.pendingId);
     if (!pending) throw new Error('未找到该待裁决记录。');
@@ -322,7 +323,7 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
         ok: true,
         kind: 'session',
         sessionId: c.sessionId || null,
-        local: localBuf ? sessionPreview(localBuf, zstd) : { ok: false, reason: '本机没有这个文件' },
+        local: localBuf ? sessionPreview(localBuf, zstd) : { ok: false, reason: MESSAGES.NO_SUCH_FILE },
         remote: c.theirsDeleted
           ? { ok: false, reason: '远端删除了这个会话' }
           : (theirsBuf ? sessionPreview(theirsBuf, zstd) : { ok: false, reason: '没有留下远端版本' }),
@@ -338,8 +339,8 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
   }));
 
   route('pending/resolve', (req, res) => guard(res, async () => {
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
     const body = await readJsonBody(req);
     if (!body.pendingId) throw new Error('缺少 pendingId。');
     const decisions = Array.isArray(body.decisions) ? body.decisions : [];
@@ -351,8 +352,8 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
   }));
 
   route('pending/discard', (req, res) => guard(res, async () => {
-    if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return; }
-    if (services.busy) throw new Error('已有同步任务进行中，请稍后重试。');
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    if (services.busy) throw new Error(MESSAGES.BUSY);
     const body = await readJsonBody(req);
     if (!body.pendingId) throw new Error('缺少 pendingId。');
     services.clearPending(String(body.pendingId));

@@ -17,6 +17,7 @@ import { isSessionLogRel } from '../shared/dsh-layout.js';
 import { ok } from '../ports/git-port.js';
 import { previewRepair, applyRepair, classifySessionWrite } from '../domain/session-guard.js';
 import { inspectSessionLog } from '../domain/session-log.js';
+import { MESSAGES } from '../shared/messages.js';
 
 /** 兜底日志：没有 progress 也不该抛（恢复流程里最需要的是"别把原来的错误盖成 TypeError"）。 */
 const NOOP_LOG = {
@@ -42,9 +43,9 @@ export function createSessionRepair({ git, fs, stores, home, zstd, progressFacto
   /** 路径校验：不是会话日志就明确拒绝（绝不拿别的文件去"截断"）。 */
   function resolveLogRel(rel) {
     const p = normRel(rel);
-    if (!p || !isSessionLogRel(p)) return { ok: false, error: '这不是会话日志的路径。' };
+    if (!p || !isSessionLogRel(p)) return { ok: false, error: MESSAGES.NOT_SESSION_LOG };
     const abs = path.join(home, p);
-    if (!fs.exists(abs)) return { ok: false, error: '本机没有这个文件。' };
+    if (!fs.exists(abs)) return { ok: false, error: MESSAGES.NO_SUCH_FILE };
     return { ok: true, rel: p, abs };
   }
 
@@ -64,7 +65,7 @@ export function createSessionRepair({ git, fs, stores, home, zstd, progressFacto
     const found = resolveLogRel(rel);
     if (!found.ok) return found;
     const buf = fs.read(found.abs);
-    if (!buf) return { ok: false, error: '本机没有这个文件。' };
+    if (!buf) return { ok: false, error: MESSAGES.NO_SUCH_FILE };
     const pv = previewRepair(buf, zstd);
     if (!pv.ok) return pv;
     // rel 由本层补回：domain 只看见字节
@@ -91,7 +92,7 @@ export function createSessionRepair({ git, fs, stores, home, zstd, progressFacto
     const found = resolveLogRel(rel);
     if (!found.ok) return found;
     const original = fs.read(found.abs);
-    if (!original) return { ok: false, error: '本机没有这个文件。' };
+    if (!original) return { ok: false, error: MESSAGES.NO_SUCH_FILE };
 
     const pv = previewRepair(original, zstd);
     if (!pv.ok) return pv;

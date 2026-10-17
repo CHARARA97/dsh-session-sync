@@ -45,27 +45,27 @@ export function createWorkspacePush({
     // 「整个工作区被忽略」的判定只有一份实现（prefs.js）
     if (isWorkspaceIgnored(stores, ws.id)) {
       progress.info('ws', `工作区「${label}」在本机被忽略，跳过。`);
-      return { id: ws.id, title: label, path: ws.path, ignored: true };
+      return { id: ws.id, title: label, path: ws.path, outcome: 'ignored' };
     }
 
     const resolved = resolveRealPath(ws, cfg);
     const realPath = resolved.path;
     if (!realPath) {
       progress.error('ws', `工作区「${label}」没有可用路径。`);
-      return { id: ws.id, title: label, path: null, error: 'no-path' };
+      return { id: ws.id, title: label, path: null, outcome: 'error', error: 'no-path' };
     }
     if (resolved.source === 'remapped') {
       progress.info('ws', `工作区「${label}」记录路径 ${resolved.recorded} 不存在，已按本机主目录调整为 ${realPath}`);
     }
     try { fs.mkdirp(realPath); } catch (e) {
       progress.error('ws', `工作区「${label}」目录不可用：${e?.message || e}`);
-      return { id: ws.id, title: label, path: realPath, error: 'mkdir' };
+      return { id: ws.id, title: label, path: realPath, outcome: 'error', error: 'mkdir' };
     }
 
     const mirror = await ensureMirror(ws, realPath, cfg);
     if (!mirror.ok) {
       progress.error('ws', `${kindLabel}：${mirror.error}`);
-      return { id: ws.id, title: label, path: realPath, error: mirror.error };
+      return { id: ws.id, title: label, path: realPath, outcome: 'error', error: mirror.error };
     }
     const { gitdir, branch, nested } = mirror;
     const gitFor = (args, opts) => git.inRepo(gitdir, realPath, args, opts);
@@ -96,7 +96,7 @@ export function createWorkspacePush({
       if (!ok(cm)) {
         const err = `提交失败：${clip(cm.err || cm.out)}`;
         progress.error('ws', `${kindLabel}${err}`);
-        return { id: ws.id, title: label, path: realPath, error: err, changed: changed.length };
+        return { id: ws.id, title: label, path: realPath, outcome: 'error', error: err, changed: changed.length };
       }
       committed = true;
       progress.info('ws', `${kindLabel}已提交 ${changed.length} 项改动。`);
@@ -115,7 +115,7 @@ export function createWorkspacePush({
       if (remoteExists || !ok(probe)) {
         const err = `读取远端失败：${clip(fetch.err || fetch.code)}`;
         progress.error('ws', `${kindLabel}${err}`);
-        return { id: ws.id, title: label, path: realPath, error: err, committed };
+        return { id: ws.id, title: label, path: realPath, outcome: 'error', error: err, committed };
       }
       progress.info('ws', `${kindLabel}远端尚无该分支，执行首次上传。`);
     }
@@ -123,7 +123,7 @@ export function createWorkspacePush({
     const localHead = await out(gitFor, ['rev-parse', '--verify', 'HEAD']);
     if (!localHead) {
       progress.info('ws', `${kindLabel}无可提交内容，跳过（目标机器会自动创建该目录）。`);
-      return { id: ws.id, title: label, path: realPath, empty: true, committed, nested: nested.length };
+      return { id: ws.id, title: label, path: realPath, outcome: 'empty', committed, nested: nested.length };
     }
 
     const ref = `refs/remotes/origin/${branch}`;
@@ -138,10 +138,10 @@ export function createWorkspacePush({
       if (!ok(first)) {
         const err = `首次上传失败：${clip(first.err || first.code)}`;
         progress.error('ws', `${kindLabel}${err}`);
-        return { id: ws.id, title: label, path: realPath, error: err, committed };
+        return { id: ws.id, title: label, path: realPath, outcome: 'error', error: err, committed };
       }
       progress.done('ws', `${kindLabel}已首次推送至 ${branch}。`);
-      return { id: ws.id, title: label, path: realPath, pushed: true, committed, branch, nested: nested.length };
+      return { id: ws.id, title: label, path: realPath, outcome: 'pushed', committed, branch, nested: nested.length };
     }
 
     // 已有远端 → 走和主数据一样的「交付提交」：本机项目文件不被改动。
@@ -173,18 +173,23 @@ export function createWorkspacePush({
     if (!built.ok) {
       const err = built.error || '构造交付提交失败';
       progress.error('ws', `${kindLabel}${err}`);
-      return { id: ws.id, title: label, path: realPath, error: err, committed, held };
+      return { id: ws.id, title: label, path: realPath, outcome: 'error', error: err, committed, held };
     }
     if (!built.commit) {
       progress.info('ws', `${kindLabel}无可交付的新改动。`);
-      return { id: ws.id, title: label, path: realPath, upToDate: true, committed, held, nested: nested.length };
+      return {
+        id: ws.id, title: label, path: realPath,
+        // 没东西可交付，但如果计划里有停手的单元，那也算「需要人看一眼」而不是「已是最新」
+        outcome: held && held.length ? 'held' : 'upToDate',
+        committed, held, nested: nested.length,
+      };
     }
     progress.done('ws', `${kindLabel}已交付 ${built.delivered.length} 项改动到 ${branch}（本机文件未改动）。`);
     return {
       id: ws.id,
       title: label,
       path: realPath,
-      pushed: true,
+      outcome: 'pushed',
       committed,
       branch,
       delivered: built.delivered.length,

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { normRel } from '../../shared/paths.js';
 import { ts, clip } from '../../shared/format.js';
 import { ok } from '../git.js';
+import { MESSAGES } from '../../shared/messages.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, home:string, deliverer:object,
@@ -32,7 +33,7 @@ export function createForce({
   async function forceUnit(relPath, mode) {
     const p = normRel(relPath);
     if (!p) return { ok: false, error: '缺少路径。' };
-    if (mode !== 'pull' && mode !== 'push') return { ok: false, error: 'mode 只能是 pull 或 push。' };
+    if (mode !== 'pull' && mode !== 'push') return { ok: false, error: MESSAGES.FORCE_MODE };
 
     const cleared = stores.clearPendingForPath('main', p);
     const cfg = currentCfg();

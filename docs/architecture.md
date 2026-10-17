@@ -189,6 +189,7 @@ locale/
 | 模块 | 职责 | 关键导出 |
 | --- | --- | --- |
 | `cases.js` | **情形登记表**：冲突情形（`CC-01`…`CC-13`）、裁决选项与语义效果、其它情形族的目录 | `CONFLICT_CASES`、`assertChoice`、`effectOf`、`familiesOf` |
+| `outcomes.js` | **运行结果登记表**：工作区结果的 8 种 `outcome`（`WS-01`…`WS-08`，带 ok/skip/warn/error 分级）、失败原因的 4 种代号（`WE-01`…`WE-04`）、统一统计 | `WORKSPACE_OUTCOMES`、`tallyOutcomes`、`operationOk`、`errorLabel` |
 | `classify.js` | 规格表 A：`(B, L, R)` → `A1..A13`；状态文案与排序权重 | `classifyState`、`STATE_LABEL`、`NEEDS_DECISION_STATES`、`STATE_RANK` |
 | `unit.js` | 单元类型判定、二进制判据、停手原因文案 | `unitKindOf`、`looksBinary`、`holdReasonText`、`HOLD_REASONS`、`DELETE_REASONS`、`isSessionLogPath` |
 | `session-log.js` | 表头 / 解码 / seq 校验 / 严格后缀合并 / 换 id | `decodeSessionLog`、`validateSessionLog`、`inspectSessionLog`、`mergeSessionLog`、`rewriteSessionId`、`encodeSessionText` |
@@ -379,6 +380,10 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
 
 | 你看到的现象 | 拿到的 key | grep 之后落到 |
 | --- | --- | --- |
+| 结果摘要里"3 个工作区有冲突待裁决" | `WS-07` | `domain/outcomes.js` 的结果表 → 两侧 `push.js` / `pull.js` 各自的 `outcome` 赋值 |
+| 工作区失败提示"本机没有可用的目录" | `WE-01` 或中文文案 | `WORKSPACE_ERROR_KINDS` → 产生处 `workspaces/push.js` 的 `error: 'no-path'` |
+| 提示"已有同步任务进行中" | 搜 `MESSAGES.BUSY` | `shared/messages.js` 一处定义，11 个调用点引用 |
+| 摘要里工作区统计不对 | — | `app/summarize.js` 的 `tallyOutcomes`（唯一统计处） |
 | 冲突卡片上说"远端已删除，本机已修改" | 卡片副标题里的 `CC-13` | `src/domain/cases.js` 里那一条 → `options` / `effect` → 两侧唯一实现 |
 | 过程日志里"…停手等裁决（divergent-session-history）" | `CC-01` | 同上 |
 | 日志里"本机日志被改回更旧的版本" | `shorter`（`verifyAfterWrite`） | `domain/session-guard.js` 的 `verifyAfterWrite` |
@@ -412,3 +417,47 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
 把本机文件删掉（取回侧对同一输入却是"保留本机"）。回归测试见
 `tests/unit/resolve.test.mjs` 的「删除类情形收到「保留本机」时整批拒绝，且一个文件都不动」——
 该测试在修复前失败、修复后通过。
+
+## 13. 两处补充归一（第二轮）
+
+第一轮把「冲突情形」收敛了，但还有两处松散结构，第二轮一并处理：
+
+### 13.1 工作区结果：布尔字段 → 登记表驱动的 `outcome`
+
+以前每个工作区用例各拼一套字段：`pushed: true` / `pulled: 'ff'` /
+`upToDate: true` / `skipped: 'no-remote'` / `ignored: true` / `empty: true` / `error: '…'`。
+`pulled` 有时是布尔、有时是"用哪种方式取回的"字符串；`summarize()` 只认得其中两个，
+所以**"3 个工作区有冲突待裁决"这种话根本说不出来**；失败原因还把 `no-path` /
+`merge` 这种裸 token 直接拼给用户看。
+
+现在统一成：
+
+```js
+{ id, title, path, outcome: 'pushed'|'pulled'|'upToDate'|'empty'|'ignored'|'skipped'|'held'|'error',
+  mode?: 'ff'|'merge'|'reset', reason?: 'no-remote', error?, applied?, held?, nested? }
+```
+
+- 每种 `outcome` 有永久代号（`WS-01`…）与级别（ok / skip / warn / error）；
+- `tallyOutcomes()` 是**唯一**统计处，`summarize()` 与 `operationOk()` 都用它；
+- 「这次算不算成功」也只有一处：`operationOk(result)`（主数据 + 工作区一起看），
+  以前是 `!result.error`，于是**取回时工作区失败仍会被报成成功**；
+- 失败原因 `no-path` / `mkdir` / `conflict` / `merge` 有中文说法（`WE-01`…），
+  自由文本（完整报错）原样透传。
+
+### 13.2 横切文案：重复 11 次的句子只剩一处
+
+`'已有同步任务进行中，请稍后重试。'` 与 `'method not allowed'` 各写了 **11 遍**，
+另有 5 条写了 2–3 遍，`mode` 还有两种说法并存。现在统一在 `shared/messages.js`：
+
+| 键 | 原来几处 |
+| --- | --- |
+| `BUSY` | 11 |
+| `METHOD_NOT_ALLOWED` | 11 |
+| `NO_SUCH_FILE` | 3 |
+| `GIT_MISSING` / `WORKSPACE_NOT_FOUND` / `MISSING_PATH` / `WORKSPACE_NO_PATH` | 各 2 |
+| `FORCE_MODE` | 2 种不同说法 → 1 句 |
+
+**边界（刻意不搬）**：一次性、带上下文插值的说明（"工作区「x」的忽略规则写入失败（原因）"）
+留在出事的地方 —— 搬进登记表只会把上下文和代码拆开。日志里的过程叙事也不搬。
+
+守卫：`tests/unit/messages.test.mjs` 断言每条登记文案在 src 里**只出现一次**。

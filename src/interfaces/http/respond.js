@@ -1,3 +1,4 @@
+import { MESSAGES } from '../../shared/messages.js';
 /**
  * HTTP 响应与请求体工具。
  *
@@ -24,7 +25,7 @@ function readBody(req) {
     req.on('data', (d) => {
       buf += d;
       if (buf.length > 2 * 1024 * 1024) {
-        reject(new Error('请求体过大'));
+        reject(new Error(MESSAGES.BODY_TOO_LARGE));
         req.destroy();
       }
     });
@@ -38,7 +39,7 @@ export async function readJsonBody(req) {
   const raw = await readBody(req);
   if (!raw.trim()) return {};
   const j = JSON.parse(raw);
-  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('请求体必须是 JSON 对象');
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error(MESSAGES.INVALID_BODY);
   return j;
 }
 

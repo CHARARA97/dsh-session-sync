@@ -6,7 +6,7 @@
  * 工具默认 'all' 的分裂）。
  */
 import path from 'node:path';
-import { summarize } from '../../shared/summarize.js';
+import { summarize } from '../../app/summarize.js';
 import { normalizeRunArgs } from '../run-args.js';
 
 const TOOL_NAME = 'chat_sync';
