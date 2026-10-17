@@ -10,7 +10,7 @@
  * 工作区侧也在这里分派：按 `ws:<id>` 分组，各自在自己的影子仓库里落地。
  */
 import { resolveWorkspacePath as domainResolveWorkspacePath } from '../../domain/paths.js';
-import { assertChoice, caseCode } from '../../domain/cases.js';
+import { assertChoice, caseCode, defaultSide } from '../../domain/cases.js';
 
 /**
  * @param {{stores:object, host:object, fs:object, userHome:string|null,
@@ -81,7 +81,7 @@ export function createResolveDispatch({
 
     // 更早版本记录的待裁决没有 side 字段。delete-local 只可能在推送侧产生，
     // 据此补上 —— 否则它会被当成取回侧冲突，送进不支持删除裁决的代码里。
-    const sideOf = (c) => c.side || (c.reason === 'delete-local' ? 'delivery' : 'pull');
+    const sideOf = (c) => c.side || defaultSide(c.reason);
     const deliveryConflicts = decided.filter((c) => c.repo === 'main' && sideOf(c) === 'delivery');
     const mainConflicts = decided.filter((c) => c.repo === 'main' && sideOf(c) !== 'delivery');
     const wsConflicts = decided.filter((c) => c.repo !== 'main');

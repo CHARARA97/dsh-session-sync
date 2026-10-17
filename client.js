@@ -563,6 +563,9 @@ const CONFLICT_CASES = Object.freeze({
   'delete-local': {
     code: 'CC-10',
     family: 'delete',
+    // A9（本机删除、远端未改）只可能在**推送侧**被发现；
+    // 早期版本的待裁决记录没有 side 字段，靠这条推断，否则它会被送进取回侧。
+    sideHint: 'delivery',
     label: '本机已删除，远端未修改',
     logText: '本机已删除、远端未修改；删除不会自动传播',
     options: [
@@ -648,6 +651,14 @@ function caseLogText(reason) {
 /** 某个情形可用的裁决（含文案与效果）；未知情形退回内容类三选一 */
 function optionsFor(reason) {
   return CONFLICT_CASES[reason]?.options ?? CONTENT_OPTIONS;
+}
+
+/**
+ * 这个情形默认在哪一侧产生：`'delivery'`（推送）或 `'pull'`（取回）。
+ * 只用于兼容"早期记录没有 side 字段"的情况 —— 不是运行时的判定。
+ */
+function defaultSide(reason) {
+  return CONFLICT_CASES[reason]?.sideHint || 'pull';
 }
 
 function isDeleteReason(reason) {
@@ -769,6 +780,7 @@ exports.caseCode = caseCode;
 exports.caseLabel = caseLabel;
 exports.caseLogText = caseLogText;
 exports.optionsFor = optionsFor;
+exports.defaultSide = defaultSide;
 exports.isDeleteReason = isDeleteReason;
 exports.isRepairableReason = isRepairableReason;
 exports.isValidChoice = isValidChoice;

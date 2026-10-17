@@ -22,6 +22,7 @@ import {
   CONFLICT_CASES, CONFLICT_REASONS, DELETE_REASONS, REPAIRABLE_REASONS,
   DECISIONS, DECISION_VALUES, EFFECT_VALUES, EFFECTS,
   assertChoice, caseCode, caseLabel, caseLogText, effectOf, familiesOf, CASE_FAMILIES, DEFAULT_ON_CONFLICT,
+  defaultSide,
   isDeleteReason, isRepairableReason, isKnownCase, isValidChoice, optionsFor,
 } from '../../src/domain/cases.js';
 import { holdReasonText, HOLD_REASONS } from '../../src/domain/unit.js';
@@ -108,6 +109,15 @@ await step('每条冲突情形都确实会被产生（不是死条目）', () =>
 
 await step('默认动作统一为「停手等裁决」，没有隐式自动选边', () => {
   assert.equal(DEFAULT_ON_CONFLICT, 'hold');
+});
+
+await step('每个情形都有合法默认侧（pull / delivery），且只有 A9 在推送侧', () => {
+  for (const reason of CONFLICT_REASONS) {
+    assert.ok(['pull', 'delivery'].includes(defaultSide(reason)), `${reason} 的默认侧不合法`);
+  }
+  // A9 只可能在推送侧被发现；早期记录没有 side 字段时靠这条推断
+  assert.equal(defaultSide('delete-local'), 'delivery');
+  assert.equal(defaultSide('text-overlap'), 'pull');
 });
 
 await step('每条登记都有唯一的 CC-xx 代号', () => {
