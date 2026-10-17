@@ -479,6 +479,7 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/chat-sync/api/se
 | 3 | 守卫只覆盖 `reason:` 与 `outcome:` | 新增：`mode:` 字面量必须属于某族、`pushIssue` 代号必须登记、客户端不得硬编码服务端状态中文、族内条目必须带 code/label、代号全局唯一 |
 | 4 | `align` / `force` / `resolve` 的结果状态是临时布尔 | `outcome: 'upToDate'\|'aligned'`（AL）、`FORCE_MODES`（FM）校验、`outcome: 'needs-choice'`（RV） |
 | 5 | `resolveConflicts` 的 `errors` 是自由文本 | `[{ code, reason, path, message }]`（`RE-01`…`RE-14`），`result.error` 由 `formatIssues` 渲染 |
+| 6 | 校验类文案还散着（缺 pendingId / 未找到待裁决记录 / 一项没选…） | 进 `MESSAGES`，并把「未找到该待裁决记录」的**两个变体统一成一条**；现在 16 条文案，每条全 src 只出现一次 |
 
 ### 现在的追溯链路（完整）
 

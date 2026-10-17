@@ -37,6 +37,16 @@ export const MESSAGES = Object.freeze({
   BODY_TOO_LARGE: '请求体过大',
   /** 请求体不是 JSON 对象 */
   INVALID_BODY: '请求体必须是 JSON 对象',
+  /** 裁决请求里缺 pendingId */
+  MISSING_PENDING_ID: '缺少 pendingId。',
+  /** 工作区路径请求里缺 workspaceId */
+  MISSING_WORKSPACE_ID: '缺少 workspaceId。',
+  /** 待裁决记录不见了（已处理 / 被清理）——两个变体统一成这一条 */
+  PENDING_NOT_FOUND: '未找到该待裁决记录（可能已处理或清理）。',
+  /** 冲突项 id 对不上 */
+  CONFLICT_NOT_FOUND: '未找到该冲突项。',
+  /** 一项都没选就点了应用 */
+  NO_CHOICE: '还没有选择任何一项的处理方式。',
 });
 
 /** 便于测试遍历 */

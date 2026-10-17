@@ -131,7 +131,7 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
     if (services.busy) throw new Error(MESSAGES.BUSY);
     const body = await readJsonBody(req);
     const id = String(body.workspaceId || '').trim();
-    if (!id) throw new Error('缺少 workspaceId。');
+    if (!id) throw new Error(MESSAGES.MISSING_WORKSPACE_ID);
     const raw = String(body.path || '').trim();
     if (raw) {
       if (!path.isAbsolute(raw)) throw new Error('请填写绝对路径。');
@@ -309,9 +309,9 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
     if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
     const body = await readJsonBody(req);
     const pending = services.listPending().find((p) => p.id === body.pendingId);
-    if (!pending) throw new Error('未找到该待裁决记录。');
+    if (!pending) throw new Error(MESSAGES.PENDING_NOT_FOUND);
     const c = pending.conflicts.find((x) => x.id === body.conflictId);
-    if (!c) throw new Error('未找到该冲突项。');
+    if (!c) throw new Error(MESSAGES.CONFLICT_NOT_FOUND);
 
     const localAbs = resolveConflictPath(services, c);
     const theirsAbs = c.theirsCopy ? path.join(pending.dir, c.theirsCopy) : null;
@@ -342,7 +342,7 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
     if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
     if (services.busy) throw new Error(MESSAGES.BUSY);
     const body = await readJsonBody(req);
-    if (!body.pendingId) throw new Error('缺少 pendingId。');
+    if (!body.pendingId) throw new Error(MESSAGES.MISSING_PENDING_ID);
     const decisions = Array.isArray(body.decisions) ? body.decisions : [];
     for (const d of decisions) {
       if (!d || typeof d.id !== 'string') throw new Error('裁决项须包含 id。');
@@ -355,7 +355,7 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
     if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
     if (services.busy) throw new Error(MESSAGES.BUSY);
     const body = await readJsonBody(req);
-    if (!body.pendingId) throw new Error('缺少 pendingId。');
+    if (!body.pendingId) throw new Error(MESSAGES.MISSING_PENDING_ID);
     services.clearPending(String(body.pendingId));
     json(res, 200, { ok: true });
   }));

@@ -8,6 +8,7 @@
 import path from 'node:path';
 import { summarize } from '../../app/summarize.js';
 import { normalizeRunArgs } from '../run-args.js';
+import { MESSAGES } from '../../shared/messages.js';
 
 const TOOL_NAME = 'chat_sync';
 
@@ -157,7 +158,7 @@ export function createChatSyncTool({ services, home }) {
       if (!args.pendingId || !args.conflictId) return '需要 pendingId 与 conflictId。';
       const pending = services.listPending().find((p) => p.id === args.pendingId);
       const c = pending?.conflicts.find((x) => x.id === args.conflictId);
-      if (!c) return '未找到该冲突项。';
+      if (!c) return MESSAGES.CONFLICT_NOT_FOUND;
       return [
         `冲突：${c.path}（${c.reason}）`,
         `本机版本：${c.repo === 'main' ? path.join(home, c.path) : c.path}`,

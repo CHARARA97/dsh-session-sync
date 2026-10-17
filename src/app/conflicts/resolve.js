@@ -12,6 +12,7 @@
 import { resolveWorkspacePath as domainResolveWorkspacePath } from '../../domain/paths.js';
 import { assertChoice, caseCode, defaultSide } from '../../domain/cases.js';
 import { pushIssue, formatIssues } from './issues.js';
+import { MESSAGES } from '../../shared/messages.js';
 
 /**
  * @param {{stores:object, host:object, fs:object, userHome:string|null,
@@ -36,14 +37,14 @@ export function createResolveDispatch({
    */
   async function resolveConflicts({ pendingId, decisions } = {}) {
     const pending = stores.listPending().find((p) => p.id === pendingId);
-    if (!pending) return { ok: false, error: '未找到该待裁决记录（可能已处理或清理）。' };
+    if (!pending) return { ok: false, error: MESSAGES.PENDING_NOT_FOUND };
 
     const choiceMap = new Map((decisions || []).map((d) => [d.id, d.choice]));
     const all = pending.conflicts || [];
     const decided = all.filter((c) => choiceMap.has(c.id));
     const remaining = all.filter((c) => !choiceMap.has(c.id));
     if (!decided.length) {
-      return { ok: false, outcome: 'needs-choice', error: '还没有选择任何一项的处理方式。' };
+      return { ok: false, outcome: 'needs-choice', error: MESSAGES.NO_CHOICE };
     }
 
     // ── 边界校验：在**动任何文件之前**把非法的 (情形, 裁决) 组合挡掉 ──
