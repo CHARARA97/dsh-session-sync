@@ -480,6 +480,57 @@ async function main() {
     assert.equal(conflicts.filter((c) => c.reason === 'delete-local').length, 0, '不该出现 delete-local 假冲突');
   });
 
+  await step('回归：分叉时「重新对齐」拒绝执行，且绝不留下孤立提交', async () => {
+    // 真实事故：状态卡无条件声称「本机只会落后、不会分叉」，用户照它点了
+    // 「重新对齐（快进）」。而 alignToRemote 当时**先做本机快照、再尝试快进**，
+    // 快进在分叉时必然失败 —— 于是本机多了一个孤立的「取回前的本机快照」提交，
+    // 本来只是落后，一按对齐就变成了分叉（ahead 1 / behind 1）。
+    //
+    // 现在要求：分叉必须在做任何提交之前被识别，并直接指引用「取回」。
+    const g = (args, cwd = homeA) => run('git', args, { cwd });
+
+    // ① 先让两边同步到同一个提交
+    await engineA.execute({ direction: 'push', scope: 'all', includeWorkspace: false });
+    const base = await g(['rev-parse', 'HEAD']);
+    assert.equal(base.code, 0, `读取 HEAD 失败：${base.err}`);
+
+    // ② 远端前进一格（模拟另一台机器推了一个提交）
+    const remoteHead = await run('git', ['--git-dir', remoteDir, 'rev-parse', 'main']);
+    // commit-tree 需要作者身份；裸仓库里没有配置，显式给上
+    const remoteCommit = await run('git', [
+      '-c', 'user.name=other', '-c', 'user.email=other@example.com',
+      '--git-dir', remoteDir, 'commit-tree', String(remoteHead.out).trim() + '^{tree}',
+      '-p', String(remoteHead.out).trim(), '-m', 'other machine commit',
+    ]);
+    assert.equal(remoteCommit.code, 0, `构造远端提交失败：${remoteCommit.err}`);
+    const upd = await run('git', [
+      '--git-dir', remoteDir, 'update-ref', 'refs/heads/main', String(remoteCommit.out).trim(),
+    ]);
+    assert.equal(upd.code, 0, `更新远端分支失败：${upd.err}`);
+
+    // ③ 本机也前进一格（孤立提交，不推送）→ 两边分叉
+    const localOnly = await g(['commit', '--allow-empty', '-m', 'local only commit']);
+    assert.equal(localOnly.code, 0, `构造本机提交失败：${localOnly.err}`);
+
+    const before = await engineA.status();
+    assert.ok(before.repo.ahead > 0 && before.repo.behind > 0,
+      `夹具应当制造出分叉，实际 ahead=${before.repo.ahead} behind=${before.repo.behind}`);
+    const headBefore = (await g(['rev-parse', 'HEAD'])).out.trim();
+
+    // ④ 调用对齐：必须拒绝，且不用模糊的 git 输出
+    const r = await engineA.alignToRemote();
+    assert.equal(r.ok, false, '分叉时纯快进必须失败');
+    assert.match(String(r.error), /分叉/, `报错应说明是分叉：${r.error}`);
+    assert.match(String(r.error), /开始取回/, `报错应指引用取回：${r.error}`);
+    assert.ok(!/提示：/.test(String(r.error)), `不该把 git 的 advice 原样塞进报错：${r.error}`);
+
+    // ⑤ 关键：没有留下新的提交（修前这里会多一个孤立快照）
+    const headAfter = (await g(['rev-parse', 'HEAD'])).out.trim();
+    assert.equal(headAfter, headBefore, '被拒绝的对齐不得改动本机 HEAD');
+    const after = await engineA.status();
+    assert.equal(after.repo.ahead, before.repo.ahead, 'ahead 不该增加');
+  });
+
   await step('路径重映射：记录里别的用户名的主目录会换成本机主目录', () => {
     const r = engineB.resolveWorkspacePath({ id: 'nope', path: '/home/someone-else/reports' }, { workspaceBase: '' });
     assert.equal(r.source, 'remapped');

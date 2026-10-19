@@ -1829,6 +1829,24 @@ const { ConfigForm } = __req("./interfaces/client/components/ConfigForm.js");
  * 连接设置是就地展开的 ConfigForm（草稿态由面板持有，这里只做受控渲染）。
  */
 
+/**
+ * 「与远端」那一行。
+ *
+ * 这里原来无条件写「本机只会落后、不会分叉」——那是设计的不变量，不是观察结果。
+ * 一旦不变量被破坏（例如远端一个空合并提交 + 本机一个孤立快照），这句话就是错的，
+ * 用户还会照它去点「重新对齐」，然后必然失败。所以按实际情况说。
+ */
+function relationText(repo) {
+  const ahead = (repo && repo.ahead) || 0;
+  const behind = (repo && repo.behind) || 0;
+  if (ahead > 0 && behind > 0) {
+    return `领先 ${ahead} / 落后 ${behind}；⚠ 两边已分叉（各有独有提交），`
+      + '「重新对齐」无法处理，请用「开始取回」合并';
+  }
+  if (ahead > 0) return `领先 ${ahead} / 落后 ${behind}；本机已包含远端全部内容`;
+  return `领先 ${ahead} / 落后 ${behind}；本机只会落后、不会分叉，落后项包含本机此前交付的提交`;
+}
+
 function StatusCard({
   status, repo, workspaces, diffCount, decisionCount,
   showCfg, onToggleCfg, onRefresh, onAlign, running,
@@ -1843,7 +1861,7 @@ function StatusCard({
         : '本机仓库尚未初始化'),
       h('dt', null, '数据'), h('dd', null, `本机会话 ${(status && status.localSessionCount) || 0} · 远端会话 ${(status && status.remoteSessionCount) || 0} · 工作区 ${workspaces.length}`),
       h('dt', null, '环境'), h('dd', null, `${status && status.gitMissing ? '找不到 git' : 'git 正常'} · ${status && status.ghAvailable ? 'gh 已登录' : 'gh 不可用（跳过自动建仓与私有性校验）'}`),
-      h('dt', null, '与远端'), h('dd', null, `领先 ${(repo && repo.ahead) || 0} / 落后 ${(repo && repo.behind) || 0}；本机只会落后、不会分叉，落后项包含本机此前交付的提交`),
+      h('dt', null, '与远端'), h('dd', null, relationText(repo)),
       h('dt', null, '单元'), h('dd', null, diffCount ? `${diffCount} 个条目与远端不同，其中 ${decisionCount} 个待裁决` : '所有条目均与远端一致')),
     h('div', { className: 'dcs-row', style: { marginTop: 10 } },
       h('button', { className: 'dcs-btn dcs-btn-outline', type: 'button', onClick: onToggleCfg }, showCfg ? '收起' : '连接设置'),
