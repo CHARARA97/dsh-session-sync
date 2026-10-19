@@ -1,6 +1,6 @@
 {
   "name": "@charara97/dsh-session-sync",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "DSH 会话与工作区文件同步：显式推送/取回、单个或全部会话、逐条判断、部分交付、冲突交由人工裁决。",
   "type": "module",
   "main": "index.js",
@@ -71,12 +71,13 @@
     "scripts/build-client.mjs",
     "scripts/bundle-client.mjs",
     "scripts/client-shell.mjs",
-    "docs/",
+    "scripts/check-runtime.mjs",
+    "docs/architecture.md",
+    "docs/design-sync-model.md",
+    "docs/enumeration.md",
+    "docs/RELEASE.md",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
-  ],
-  "dependencies": {
-    "@charara97/dsh-session-sync": "1.2.1"
-  }
+  ]
 }

@@ -33,12 +33,16 @@ git status --short
 npm version patch --no-git-tag-version
 
 # 3) 发布（自动跑 check-runtime → 重建 client.js → 全量测试 → 打包上传）
-npm publish
+npm publish --cache .npm-cache
 
 # 4) 验证
-npm view @charara97/dsh-session-sync version
-npm view @charara97/dsh-session-sync dist.tarball
+npm view @charara97/dsh-session-sync version --cache .npm-cache
+npm view @charara97/dsh-session-sync dist.tarball --cache .npm-cache
 ```
+
+> **本机必须带 `--cache .npm-cache`。** `~/.npm/_cacache` 所在的位置是只读的，
+> 不带这个参数时任何 npm 命令都会以 `EROFS` 报错（读 registry、写日志都会失败）。
+> 该目录已在 `.gitignore` 里，不会被提交或打包。
 
 `prepublishOnly` 挂了 `npm test`：测试不通过就**不会上传**，不会留下半成品版本。
 一整套大约 1–2 分钟（测试占大头）。
@@ -111,7 +115,7 @@ npm publish --otp=123456
 要真正用上，还需要在 `<DSH_HOME>/profiles/<profile>` 里安装/切换并**重启 DSH**：
 
 ```sh
-pnpm add @charara97/dsh-session-sync@1.2.0     # 在 profile 目录里
+pnpm add @charara97/dsh-session-sync@1.3.2     # 在 profile 目录里
 # 然后确认 package.json 的 dsh.profile.bundles 含该包名，重启 DSH
 ```
 
@@ -123,11 +127,11 @@ curl -s http://127.0.0.1:3080/chat-sync/api/ping    # build 字段应变化
 
 ## 发错了怎么办
 
-- **72 小时内**：`npm unpublish @charara97/dsh-session-sync@1.2.0`（同版本号不可再用）。
+- **72 小时内**：`npm unpublish @charara97/dsh-session-sync@1.3.2`（同版本号不可再用）。
 - **超过 72 小时或不想下架**：发一个新的 patch 修，并把旧的标记为废弃：
 
   ```sh
-  npm deprecate @charara97/dsh-session-sync@1.2.0 "存在缺陷，请升级到 1.2.1"
+  npm deprecate @charara97/dsh-session-sync@1.3.2 "存在缺陷，请升级到 1.3.3"
   ```
 
 ## 发布前自查清单
@@ -137,4 +141,4 @@ curl -s http://127.0.0.1:3080/chat-sync/api/ping    # build 字段应变化
 - [ ] `node -v` >= 22.15
 - [ ] `npm whoami` 正常
 - [ ] `npm publish --dry-run` 通过（可选，会跑一遍测试与打包但不上传）
-- [ ] 包内容符合预期：`npm pack` 后 `tar -tzf` 看一眼，不应含 `tests/`、`docs/` 之外的对拍脚本、`.npm-cache`
+- [ ] 包内容符合预期：`npm pack --dry-run --cache .npm-cache` 看一眼，不应含 `tests/`、`node_modules/`、`.npm-cache/`、`docs/HANDOFF.md`，且应含 `scripts/check-runtime.mjs`

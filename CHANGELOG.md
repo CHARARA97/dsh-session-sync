@@ -1,8 +1,42 @@
 # 变更记录
 
-## 未发布
+## 1.3.2
 
 ### 修复
+
+- **未登记的情形会给出无法选用的选项**。`optionsFor()` 原先对未登记情形兜底退回
+  内容类选项（本机 / 远端 / 两版都保留），界面因此给出按钮，而 `assertChoice()`
+  会拒绝该选择 —— 用户点了才发现选不了。现在返回空数组，两端约定一致。
+- **未实现的分支被静默当成正常路径**。`plan.js` 两个方向的 `switch` 都用 `default`
+  与正常分支合并，任何未实现的 action 会被当成「保持远端」或「交给 git」。现在
+  `default` 单独成支并记一条 `warn`，异常不再无声。
+- **本机、远端都已删除的路径**（B 有、L 与 R 都无）不再走被首行短路掩盖的
+  「A10」分支 —— 它排在首行的 `same(l, r)` 之后，永不执行。删除该死分支，
+  A10 的编号与文案保留（语义上仍归 A1「已同步」）。
+
+### 变更
+
+- 拆开 `pull-side.js` 中 `BOTH` 分支那个 46 行、缩进错位的嵌套 `if/else`
+  （内层比外层还浅 2 格，是唯一非早退式的 effect 分支），改为
+  `applyBoth` + `importRemoteSession` 两个函数，主循环恢复统一形状：
+  每个 effect 一段早退。
+- 重复的返回字面量 `{ id, title, path, outcome }`（push 里 10 处、pull 里 14 处）
+  收敛为 `done(outcome, extra)`，`outcome` 的取值集中在调用点上。
+- `delivery-side.js` 的四合一条件
+  `both && kind === 'session-log' && sessionId && exists` 提取为
+  `importAsNewSession`，一眼可见其含义是「会话版的两版均保留」。
+- **情形登记表完整化**：新增 `docs/enumeration.md`。十五种本质情形到十一个
+  状态的映射、状态与结果族、横切文案、裁决问题，逐条由代码实际跑出并登记，
+  不是凭记忆列举。
+
+### 测试
+
+- `outcomes` 守卫的扫描规则原先只认 `outcome` 字面量；改成 `done()` 调用后
+  它会静默失效（只找到 2 种结果）。现在同时扫两种写法，并用负向断言排除
+  `progress.done()` 这类属性调用；正则放宽到允许连字符，否则 `bogus-outcome`
+  这类未登记值会被漏掉。（已用注入未登记值验证守卫确实报错。）
+
+### 修复（工作区推送）
 
 - **工作区推送出现大量「本机已删除」假冲突**。影子仓库的 `info/exclude` 会排除
   嵌套 git 仓库与依赖目录（设计如此），但工作区侧的 `ignore` 判定被写死成
@@ -19,12 +53,24 @@
   验证：真实 `~/.dsh` 上冲突 155 → 0，`push` 由 `ok:false` 变为 `ok:true`，
   `default-workspace` 由 155 项 `delete-local` 变为 `upToDate`。
 
-### 测试
-
-- 新回归用例：目录变成嵌套 git 仓库后被排除，远端历史内容不得变成
+- 回归用例：目录变成嵌套 git 仓库后被排除，远端历史内容不得变成
   「本机已删除」冲突。**注意构造要点**：必须先让远端有过这些文件，
   再把它们从影子仓库索引里移除（`git rm --cached`）——`info/exclude`
   不影响已跟踪文件，少了这一步测试会假绿。
+
+### 发布物
+
+- **去掉自引用的依赖**。`package.json` 里曾有一条
+  `"@charara97/dsh-session-sync": "1.2.1"`，指向自己的旧版本。代码里没有任何
+  对该包的 import，打包内容里也不含 `node_modules`，但装新版本的人会平白多下载
+  一份 1.2.1，还容易分不清运行时加载的是哪一份。随之删除 `pnpm-workspace.yaml`、
+  `pnpm-lock.yaml` 与只为它存在的 `node_modules` 符号链接。
+- **`docs/HANDOFF.md` 不再发布**。它原本随 `files` 里的整个 `docs/` 一起上传，
+  属于内部交接记录。现在 `files` 逐条列出要发布的文档
+  （`architecture.md` / `design-sync-model.md` / `enumeration.md` / `RELEASE.md`）。
+- **补齐 `scripts/check-runtime.mjs`**。`pretest` 第一步就调用它，此前却没进
+  `files`，装包的人跑 `npm test` 会找不到文件。
+
 
 ## 1.3.1
 
