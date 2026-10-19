@@ -85,8 +85,25 @@ export function errorLabel(err) {
 }
 
 /**
+ * 工作区结果的统计结果。
+ *
+ * 加类型不是为了 IDE 好看：曾经有代码写成 `tally.res.error`（这里没有 res 字段），
+ * 结果卡一渲染就抛 TypeError，整块面板变空白。字段名写错必须能被静态检查抓住。
+ *
+ * @typedef {object} Tally
+ * @property {number} total    工作区总数
+ * @property {number} ok       成功（level = ok）
+ * @property {number} skip     跳过（level = skip）
+ * @property {number} warn     需人工看一眼（level = warn）
+ * @property {number} error    失败（level = error）
+ * @property {Record<string, number>} byOutcome  各 outcome 的计数
+ * @property {Array<object>} failed             失败的条目本身
+ */
+
+/**
  * 统计一组工作区结果。
  * @param {Array<{outcome?:string, error?:string}>} list
+ * @returns {Tally}
  */
 export function tallyOutcomes(list = []) {
   const tally = { total: list.length, ok: 0, skip: 0, warn: 0, error: 0, byOutcome: {}, failed: [] };

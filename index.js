@@ -83,6 +83,7 @@ function apply(ctx, config = {}) {
     build: BUILD,
     zstd: createZstdPort(),
     prefix: PREFIX,
+    log,
   }));
 
   // agent 工具：与界面走同一套用例，没有第二份逻辑

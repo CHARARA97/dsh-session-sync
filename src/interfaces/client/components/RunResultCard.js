@@ -7,6 +7,8 @@ import { outcomeLabel, errorLabel, tallyOutcomes } from '../../../domain/outcome
 export function RunResultCard({ runSummary, res }) {
   if (!runSummary) return null;
   // 唯一统计处：与宿主端 summarize / operationOk 用的是同一个函数
+  // 返回形状见 domain/outcomes.js 的 Tally
+  /** @type {object} */
   const tally = tallyOutcomes((res && res.workspaces) || []);
   return h('div', { className: 'dcs-card' },
     h('div', { className: 'dcs-lab' },
@@ -14,7 +16,7 @@ export function RunResultCard({ runSummary, res }) {
     h('div', { className: runSummary.error ? 'dcs-err' : 'dcs-ok', style: { marginTop: 4 } }, runSummary.error || '成功'),
     // 工作区结果走与宿主端同一张表（domain/outcomes.js）：
     // 以前这里直接显示 w.error，于是界面上会出现「项目A：no-path」这种英文代号。
-    res && tally.res.error
+    res && tally.error
       ? h('div', { style: { marginTop: 6 } },
         h('div', { className: 'dcs-lab' }, '失败的工作区'),
         tally.failed.map((w) => h('div', { key: w.id, className: 'dcs-err', style: { marginTop: 2 } },

@@ -29,12 +29,21 @@ function useMemo(...args) { return React.useMemo(...args); }
 function useCallback(...args) { return React.useCallback(...args); }
 function useEffect(...args) { return React.useEffect(...args); }
 
+/**
+ * Component 基类 —— 只给错误边界用。
+ *
+ * React 的错误边界必须是类组件（`getDerivedStateFromError` / `componentDidCatch`
+ * 没有 hooks 等价物）。除这一点之外，整个客户端仍只用函数组件。
+ */
+const Component = React.Component;
+
 exports.h = h;
 exports.useState = useState;
 exports.useRef = useRef;
 exports.useMemo = useMemo;
 exports.useCallback = useCallback;
 exports.useEffect = useEffect;
+exports.Component = Component;
       },
       "./interfaces/client/api.js": (exports, module, __req) => {
 /**
@@ -60,8 +69,30 @@ async function jpost(p, body) {
   return r.json();
 }
 
+/**
+ * 客户端异常上报：把前端崩掉的堆栈送到宿主日志。
+ *
+ * 为什么需要它：插件在浏览器里抛异常时，用户能看到的只是"面板空白"，
+ * 宿主日志里一行都没有 —— 只能靠猜测时间线（"同步之后才出现"）定位。
+ * 现在异常会带着区域名与组件栈写进日志，下次看 `~/.dsh/logs` 即可。
+ *
+ * 刻意用 `sendBeacon`/`keepalive` 语义之外的最简形式：失败就算了，
+ * 不能因为上报本身再引发新的异常。
+ */
+async function reportClientError(detail) {
+  try {
+    await fetch(API + 'client-error', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify(detail || {}),
+    });
+  } catch { /* 上报是尽力而为 */ }
+}
+
 exports.jget = jget;
 exports.jpost = jpost;
+exports.reportClientError = reportClientError;
       },
       "./interfaces/client/store.js": (exports, module, __req) => {
 const { useState, useEffect } = __req("./interfaces/client/react.js");
@@ -484,8 +515,25 @@ function errorLabel(err) {
 }
 
 /**
+ * 工作区结果的统计结果。
+ *
+ * 加类型不是为了 IDE 好看：曾经有代码写成 `tally.res.error`（这里没有 res 字段），
+ * 结果卡一渲染就抛 TypeError，整块面板变空白。字段名写错必须能被静态检查抓住。
+ *
+ * @typedef {object} Tally
+ * @property {number} total    工作区总数
+ * @property {number} ok       成功（level = ok）
+ * @property {number} skip     跳过（level = skip）
+ * @property {number} warn     需人工看一眼（level = warn）
+ * @property {number} error    失败（level = error）
+ * @property {Record<string, number>} byOutcome  各 outcome 的计数
+ * @property {Array<object>} failed             失败的条目本身
+ */
+
+/**
  * 统计一组工作区结果。
  * @param {Array<{outcome?:string, error?:string}>} list
+ * @returns {Tally}
  */
 function tallyOutcomes(list = []) {
   const tally = { total: list.length, ok: 0, skip: 0, warn: 0, error: 0, byOutcome: {}, failed: [] };
@@ -2167,6 +2215,8 @@ const { outcomeLabel, errorLabel, tallyOutcomes } = __req("./domain/outcomes.js"
 function RunResultCard({ runSummary, res }) {
   if (!runSummary) return null;
   // 唯一统计处：与宿主端 summarize / operationOk 用的是同一个函数
+  // 返回形状见 domain/outcomes.js 的 Tally
+  /** @type {object} */
   const tally = tallyOutcomes((res && res.workspaces) || []);
   return h('div', { className: 'dcs-card' },
     h('div', { className: 'dcs-lab' },
@@ -2174,7 +2224,7 @@ function RunResultCard({ runSummary, res }) {
     h('div', { className: runSummary.error ? 'dcs-err' : 'dcs-ok', style: { marginTop: 4 } }, runSummary.error || '成功'),
     // 工作区结果走与宿主端同一张表（domain/outcomes.js）：
     // 以前这里直接显示 w.error，于是界面上会出现「项目A：no-path」这种英文代号。
-    res && tally.res.error
+    res && tally.error
       ? h('div', { style: { marginTop: 6 } },
         h('div', { className: 'dcs-lab' }, '失败的工作区'),
         tally.failed.map((w) => h('div', { key: w.id, className: 'dcs-err', style: { marginTop: 2 } },
@@ -2329,6 +2379,93 @@ function ConflictPanel({
 
 exports.ConflictPanel = ConflictPanel;
       },
+      "./interfaces/client/components/ErrorBoundary.js": (exports, module, __req) => {
+const { Component, h } = __req("./interfaces/client/react.js");
+const { reportClientError } = __req("./interfaces/client/api.js");
+/**
+ * 渲染错误边界 —— 一个组件崩了，不许把整块面板拖下水。
+ *
+ * 事故背景：`RunResultCard` 里一个字段名写错（`tally.res.error`），渲染时抛
+ * TypeError。插件没有错误边界，异常冒到宿主，React 卸载整棵子树 ——
+ * 用户看到的是**设置页整块空白**，刷新几秒后重现，只有重启后端才恢复
+ * （重启清掉了内存里的 `lastRun`，那个组件不再渲染）。查了很久才定位到一行笔误。
+ *
+ * 现在的策略：**按区块包边界**，而不是包住整页。
+ *   - 崩一个区块 → 只有那一块显示失败提示，其余功能照常可用；
+ *   - 降级提示必须带**区域名、组件名、异常信息**，否则用户报"空白"时还是无从查起；
+ *   - 同时把异常上报到宿主日志（`/client-error`），下次直接看日志就有堆栈。
+ *
+ * 为什么不包整页：整页包住虽然也能避免白屏，但用户会以为"插件坏了"；
+ * 分区包住时，他看到的是"上次结果这块显示失败"，其他按钮照样能点。
+ */
+
+class ErrorBoundary extends Component {
+  /**
+   * @param {{area: string, children?: any}} props `area` 是给人看的区域名
+   */
+  constructor(props) {
+    super(props);
+    this.state = { error: null, count: 0 };
+  }
+
+  /** React 静态方法：渲染期抛错时用它算出降级状态 */
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, info) {
+    // 上报失败不能反过来把面板搞崩，所以吞掉自身的异常
+    try {
+      reportClientError({
+        area: String(this.props.area || '未知区域'),
+        message: String((error && error.message) || error),
+        stack: String((error && error.stack) || ''),
+        componentStack: String((info && info.componentStack) || ''),
+      });
+    } catch { /* 上报是尽力而为 */ }
+  }
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    const area = String(this.props.area || '未知区域');
+    return h('div', { className: 'dcs-card', 'data-error-area': area },
+      h('div', { className: 'dcs-lab' }, `「${area}」显示失败`),
+      h('div', { className: 'dcs-err', style: { marginTop: 4 } },
+        String((error && error.message) || error)),
+      h('div', { className: 'dcs-note', style: { marginTop: 4 } },
+        '此区域已单独停用，其他功能不受影响。异常已记入宿主日志。'),
+      h('button', {
+        className: 'dcs-btn dcs-btn-outline',
+        type: 'button',
+        style: { marginTop: 6 },
+        onClick: () => this.setState((s) => ({ error: null, count: s.count + 1 })),
+      }, '重试此区域'));
+  }
+}
+
+exports.ErrorBoundary = ErrorBoundary;
+      },
+      "./interfaces/client/components/Bounded.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { ErrorBoundary } = __req("./interfaces/client/components/ErrorBoundary.js");
+/**
+ * 分区包装 —— 让「出错边界 + 区域名」只写一处。
+ *
+ * 用法：`h(Bounded, { area: '条目状态' }, h(UnitTable, {...}))`
+ * 为什么不让每个组件自己包：区域名属于**面板布局**的知识，不是组件的职责；
+ * 放在装配处，一眼就能看出"这个面板分了哪些可独立失败的区域"。
+ */
+
+/**
+ * @param {{area: string, children?: any}} props
+ */
+function Bounded({ area, children }) {
+  return h(ErrorBoundary, { area }, children);
+}
+
+exports.Bounded = Bounded;
+      },
       "./interfaces/client/components/SyncPanel.js": (exports, module, __req) => {
 const { h } = __req("./interfaces/client/react.js");
 const { overlay } = __req("./interfaces/client/store.js");
@@ -2345,6 +2482,7 @@ const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
 const { LogView } = __req("./interfaces/client/components/LogView.js");
 const { RunResultCard } = __req("./interfaces/client/components/RunResultCard.js");
 const { ConflictPanel } = __req("./interfaces/client/components/ConflictPanel.js");
+const { Bounded } = __req("./interfaces/client/components/Bounded.js");
 /**
  * 主面板：只做**组合**。
  *
@@ -2383,7 +2521,7 @@ function SyncPanel({ variant, t }) {
         : null),
 
     // —— 状态卡（含就地展开的连接设置） ——
-    h(StatusCard, {
+    h(Bounded, { area: '连接状态' }, h(StatusCard, {
       status: state.status,
       repo,
       workspaces: state.workspaces,
@@ -2398,10 +2536,10 @@ function SyncPanel({ variant, t }) {
       cfgMsg: state.cfgMsg,
       setCfgForm: (v) => set('cfgForm', v),
       onSaveConfig: actions.saveConfig,
-    }),
+    })),
 
     // —— 操作 + 范围 ——
-    h(RunControls, {
+    h(Bounded, { area: '操作与范围' }, h(RunControls, {
       direction: state.direction,
       setDirection: (v) => set('direction', v),
       running: state.running,
@@ -2429,10 +2567,10 @@ function SyncPanel({ variant, t }) {
       setArchiveFilter: (v) => set('archiveFilter', v),
       archiveOptions: selectArchiveOptions(),
       archivedCount: countArchived(state.sessions),
-    }),
+    })),
 
     // —— 逐单元状态 ——
-    h(UnitTable, {
+    h(Bounded, { area: '条目状态' }, h(UnitTable, {
       units: filteredUnits,
       allUnits: state.units,
       unitsReason: state.unitsReason,
@@ -2443,10 +2581,10 @@ function SyncPanel({ variant, t }) {
       running: state.running,
       onToggleIgnore: actions.toggleIgnoreSession,
       onForce: actions.forceUnit,
-    }),
+    })),
 
     // —— 工作区 ——
-    h(WorkspaceList, {
+    h(Bounded, { area: '工作区' }, h(WorkspaceList, {
       includeWorkspace: state.includeWorkspace,
       setIncludeWorkspace: (v) => set('includeWorkspace', v),
       targetWorkspaces,
@@ -2455,7 +2593,7 @@ function SyncPanel({ variant, t }) {
       onOpenIgnore: actions.openWsIgnore,
       onToggleIgnoreWorkspace: actions.toggleIgnoreWorkspace,
       onChangePath: actions.changeWorkspacePath,
-    }),
+    })),
 
     // —— 工作区忽略规则编辑器 ——
     state.wsIgnore ? h(WorkspaceIgnoreEditor, {
@@ -2488,15 +2626,20 @@ function SyncPanel({ variant, t }) {
     state.busyMsg ? h('div', { className: 'dcs-err' }, state.busyMsg) : null,
 
     // —— 过程 ——
-    h('div', { className: 'dcs-sec' },
-      h('div', { className: 'dcs-lab' }, selectProgressLabel(state)),
-      h(LogView, { entries: state.entries })),
+    h(Bounded, { area: '过程日志' },
+      h('div', { className: 'dcs-sec' },
+        h('div', { className: 'dcs-lab' }, selectProgressLabel(state)),
+        h(LogView, { entries: state.entries }))),
 
     // —— 上次结果 ——
-    state.runSummary && !state.running ? h(RunResultCard, { runSummary: state.runSummary, res }) : null,
+    // 上次结果：这次事故就是这块崩的。分区隔离后，即使它再崩，
+    // 上面所有区块照常可用，用户只看到「『上次结果』显示失败」。
+    state.runSummary && !state.running
+      ? h(Bounded, { area: '上次结果' }, h(RunResultCard, { runSummary: state.runSummary, res }))
+      : null,
 
     // —— 冲突裁决 ——
-    h(ConflictPanel, {
+    h(Bounded, { area: '冲突裁决' }, h(ConflictPanel, {
       pending: state.pending,
       decisions: state.decisions,
       setDecisions: (v) => set('decisions', v),
@@ -2513,7 +2656,7 @@ function SyncPanel({ variant, t }) {
       onApplyBulk: actions.applyBulk,
       onApply: actions.applyDecisions,
       onDiscard: actions.discardPending,
-    }),
+    })),
 
     state.status && !state.status.remote && !(repo && repo.remoteHead)
       ? h('div', { className: 'dcs-note' }, '尚未配置远端仓库。点击「开始推送」将通过 gh 自动创建或复用私有仓库。')

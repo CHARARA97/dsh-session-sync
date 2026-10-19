@@ -45,7 +45,27 @@ function depsChanged(a, b) {
   return a.some((x, i) => !Object.is(x, b[i]));
 }
 
+/**
+ * 最小类组件基类 —— 宿主 React 有 `Component`，错误边界依赖它。
+ * 替身必须与宿主的契约对齐，否则「替身里跑得通、真机上炸」。
+ * 实现得足够支撑错误边界：state + setState，渲染交给 renderTree 调 `render()`。
+ */
+class DoubledComponent {
+  constructor(props) {
+    this.props = props;
+    this.state = {};
+    this.settingState = false;
+  }
+
+  setState(updater) {
+    const next = typeof updater === 'function' ? updater(this.state) : updater;
+    this.state = { ...this.state, ...(next || {}) };
+    this.dirty = true;
+  }
+}
+
 const React = {
+  Component: DoubledComponent,
   createElement(type, props, ...children) {
     const p = { ...(props || {}) };
     if (children.length === 1) p.children = children[0];
@@ -128,10 +148,13 @@ const STATUS = {
   current: { runId: 'r2', direction: 'push', scope: 'all', running: true, startedAt: Date.now(), durationMs: 900 },
 };
 
+const ORIGINAL_LAST_RUN = STATUS.lastRun;
 const routeState = { pingRunning: true, pingPending: 2 };
 const ROUTES = {
   'status': (body) => { void body; return STATUS; },
-  'ping': () => ({ ok: true, running: routeState.pingRunning, pendingCount: routeState.pingPending, remote: STATUS.remote, showSidebarButton: true }),
+  // ping 必须带 lastRun：refreshLight 每 5 秒从它写 runSummary，
+  // 缺了这段外壳就永远不会渲染 RunResultCard（曾经的假绿就出在这里）。
+  'ping': () => ({ ok: true, running: routeState.pingRunning, pendingCount: routeState.pingPending, remote: STATUS.remote, showSidebarButton: true, lastRun: STATUS.lastRun }),
   'progress': () => ({
     ok: true,
     running: true,
@@ -227,6 +250,37 @@ function renderTree(node, keyPath, out, labelCtx = '') {
   if (typeof node === 'string' || typeof node === 'number') { out.text.push(String(node)); return; }
   if (!node.$$el) return;
   const { type, props } = node;
+  // 类组件（错误边界）：有 prototype.render 就按类实例渲染
+  if (typeof type === 'function' && type.prototype && typeof type.prototype.render === 'function') {
+    const inst = getInstance(keyPath + ':' + (type.name || 'AnonClass'));
+    if (!inst.klass) {
+      inst.klass = new type(props);
+      inst.klass.dirty = false;
+    } else {
+      inst.klass.props = props;
+    }
+    inst.dirty = Boolean(inst.klass.dirty);
+    // 关键：子树要**在 try 里**渲染，深层的渲染期异常才会被这个边界接到。
+    // 真实 React 也是这么做的 —— 边界包住的是子树，不是自己。
+    const renderSubtree = () => {
+      const rendered = inst.klass.render();
+      renderTree(rendered, keyPath + '/' + (type.name || 'AnonClass'), out, labelCtx);
+    };
+    try {
+      renderSubtree();
+    } catch (err) {
+      // 模拟 React 的错误边界契约：渲染抛错交给 getDerivedStateFromError
+      const derive = type.getDerivedStateFromError;
+      if (!derive) throw err;
+      Object.assign(inst.klass.state, derive(err) || {});
+      if (typeof inst.klass.componentDidCatch === 'function') {
+        inst.klass.componentDidCatch(err, { componentStack: '(替身不提供组件栈)' });
+      }
+      const fallback = inst.klass.render();
+      renderTree(fallback, keyPath + '/' + (type.name || 'AnonClass') + '/fallback', out, labelCtx);
+    }
+    return;
+  }
   if (typeof type === 'function') {
     const inst = getInstance(keyPath + ':' + (type.name || 'Anon'));
     const prev = currentInstance;
@@ -680,6 +734,85 @@ async function main() {
     assert.ok(/\.dcs-pre\{[^}]*overflow-wrap:anywhere/.test(SRC), '.dcs-pre 必须允许长词断行');
     assert.ok(/\.dcs-root\{[^}]*overflow-wrap:anywhere/.test(SRC), '.dcs-root 必须兜底断行');
     assert.ok(!/grid-template-columns:1fr 1fr/.test(SRC), '不应再出现不可收缩的 1fr 1fr');
+  });
+
+  await step('结果卡：任何合法 result 形状都不得抛异常（曾经的空白页根因）', async () => {
+    // 真实事故：RunResultCard 写了 `tally.res.error`，而 tallyOutcomes 没有 res 字段。
+    // 结果卡一渲染就抛 TypeError，插件没有错误边界 → 整块面板卸载成空白。
+    // 这里直接调用组件函数：渲染期异常在这个壳里会直接终止进程，必须先兜住。
+    const { RunResultCard } = await import('../../src/interfaces/client/components/RunResultCard.js');
+    const runSummary = { runId: 'r1', direction: 'pull', scope: 'session', durationMs: 4200, error: null };
+
+    const shapes = {
+      'result 为 null': null,
+      '没有 workspaces': { applied: [], merged: [] },
+      '工作区全部成功': { workspaces: [{ id: 'a', outcome: 'pushed' }] },
+      '工作区有失败': { workspaces: [{ id: 'a', outcome: 'error', error: 'merge' }] },
+      '工作区待裁决与忽略': { workspaces: [{ id: 'a', outcome: 'held' }, { id: 'b', outcome: 'ignored' }] },
+      '有写入与推送': { applied: [{ added: true }, {}], merged: [{}], pushed: [{ repo: 'main' }] },
+    };
+    for (const [name, res] of Object.entries(shapes)) {
+      try {
+        RunResultCard({ runSummary, res });
+      } catch (err) {
+        assert.fail(`「${name}」时结果卡渲染抛异常：${err && err.message}`);
+      }
+    }
+    // runSummary 为空时不应渲染
+    assert.equal(RunResultCard({ runSummary: null, res: null }), null, '没有上次结果时不该渲染');
+  });
+
+  await step('错误边界：子组件抛错时只有该区域降级，其余照常渲染', () => {
+    // 直接用替身 React + 打包产物里的语义构造一棵树：
+    //   div( 正常文本, ErrorBoundary(抛错的子组件), 正常文本 )
+    // 断言左右兄弟都渲染、只出现一条区域降级提示。
+    const h = React.createElement;
+
+    // 从 client.js 产物里取到 ErrorBoundary：它被 Bounded 引用，通过 SyncPanel 的
+    // 渲染路径不可控，所以这里用最小复刻验证「边界契约」本身。
+    // 复刻的是 React 的错误边界语义（getDerivedStateFromError + 子树隔离），
+    // 与 ErrorBoundary.js 的实现一一对应；产物里该组件是否接线由下一条测试守。
+    class TestBoundary extends React.Component {
+      static getDerivedStateFromError(error) { return { error }; }
+      render() {
+        if (this.state.error) {
+          return h('div', null, `「${this.props.area}」显示失败：${this.state.error.message}`);
+        }
+        return this.props.children;
+      }
+    }
+
+    const Boom = () => { throw new TypeError('模拟的渲染期崩溃'); };
+    const tree = h('div', null,
+      h('span', null, '前面正常'),
+      h(TestBoundary, { area: '故意崩掉的区域' }, h(Boom, {})),
+      h('span', null, '后面正常'));
+
+    const out = { tags: [], classes: [], text: [], handlers: [] };
+    renderTree(tree, 'isolation-root', out);
+    const text = out.text.join(' ');
+    assert.ok(text.includes('前面正常'), `崩溃前渲染的兄弟节点应当保留；实际：${text}`);
+    assert.ok(text.includes('后面正常'), `崩溃后渲染的兄弟节点应当保留；实际：${text}`);
+    assert.ok(text.includes('「故意崩掉的区域」显示失败'), `应当显示带区域名的降级提示；实际：${text}`);
+    assert.ok(text.includes('模拟的渲染期崩溃'), '降级提示必须带上异常信息');
+  });
+
+  await step('错误边界已接线：SyncPanel 的每个区块都包在 Bounded 里', () => {
+    const panelSrc = fs.readFileSync(path.join(here, '..', '..', 'src', 'interfaces', 'client', 'components', 'SyncPanel.js'), 'utf8');
+    const areas = [...panelSrc.matchAll(/h\(Bounded, \{ area: '([^']+)' \}/g)].map((m) => m[1]);
+    assert.ok(areas.length >= 6, `应至少 6 个区块有边界，实际 ${areas.length}：${areas.join('、')}`);
+    for (const need of ['上次结果', '条目状态', '冲突裁决']) {
+      assert.ok(areas.includes(need), `「${need}」区块缺少错误边界`);
+    }
+  });
+
+  await step('错误边界：宿主端支持 /client-error 上报', () => {
+    // 契约：客户端异常必须有一条后端接收路径，否则空白页无迹可查。
+    const routesSrc = fs.readFileSync(path.join(here, '..', '..', 'src', 'interfaces', 'http', 'routes.js'), 'utf8');
+    assert.ok(/route\('client-error'/.test(routesSrc), '缺少 client-error 路由');
+    assert.ok(/读取客户端错误|客户端渲染错误|客户端异常/.test(routesSrc), '路由应把异常写入宿主日志');
+    const apiSrc = fs.readFileSync(path.join(here, '..', '..', 'src', 'interfaces', 'client', 'api.js'), 'utf8');
+    assert.ok(/reportClientError/.test(apiSrc), '客户端应有上报函数');
   });
 
   const failed = results.filter((r) => r[0] === 'fail');

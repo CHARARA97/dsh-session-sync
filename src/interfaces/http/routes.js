@@ -18,10 +18,10 @@ import { MESSAGES } from '../../shared/messages.js';
 
 /**
  * @param {{webServer:object, services:object, home:string, build:string,
- *          zstd:object, prefix?:string}} deps
+ *          zstd:object, prefix?:string, log?:Function}} deps
  * @returns {Array<Function>} disposers
  */
-export function registerHttpRoutes({ webServer, services, home, build, zstd, prefix = '/chat-sync/api/' }) {
+export function registerHttpRoutes({ webServer, services, home, build, zstd, prefix = '/chat-sync/api/', log = () => {} }) {
   const disposers = [];
   const route = (p, handler) => disposers.push(webServer.register({ kind: 'exact', path: prefix + p, handler }));
 
@@ -50,6 +50,24 @@ export function registerHttpRoutes({ webServer, services, home, build, zstd, pre
       showSidebarButton: cfg.showSidebarButton !== false,
       build,
     });
+  }));
+
+  /**
+   * 客户端异常上报。前端抛异常时宿主日志里原本一行都没有，
+   * 用户只能看到"面板空白"，只能靠猜时间线定位。
+   * 现在错误边界会把区域名、消息、组件栈送到这里，写进宿主日志。
+   */
+  route('client-error', (req, res) => guard(res, async () => {
+    if (req.method !== 'POST') { json(res, 405, { ok: false, error: MESSAGES.METHOD_NOT_ALLOWED }); return; }
+    const body = await readJsonBody(req);
+    const area = String(body?.area || '未知区域');
+    const message = String(body?.message || '').split('\n')[0].slice(0, 300);
+    log('error', `[客户端渲染错误] 区域「${area}」：${message}`);
+    const stack = String(body?.stack || '').split('\n').slice(0, 6).join('\n    ');
+    if (stack) log('error', `  堆栈：\n    ${stack}`);
+    const componentStack = String(body?.componentStack || '').split('\n').slice(0, 6).join('\n    ');
+    if (componentStack) log('error', `  组件栈：\n    ${componentStack}`);
+    json(res, 200, { ok: true });
   }));
 
   /* ================= 配置 ================= */

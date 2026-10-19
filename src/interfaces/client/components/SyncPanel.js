@@ -36,6 +36,7 @@ import { Checkbox } from './Checkbox.js';
 import { LogView } from './LogView.js';
 import { RunResultCard } from './RunResultCard.js';
 import { ConflictPanel } from './ConflictPanel.js';
+import { Bounded } from './Bounded.js';
 
 export function SyncPanel({ variant, t }) {
   const panel = usePanelState();
@@ -62,7 +63,7 @@ export function SyncPanel({ variant, t }) {
         : null),
 
     // —— 状态卡（含就地展开的连接设置） ——
-    h(StatusCard, {
+    h(Bounded, { area: '连接状态' }, h(StatusCard, {
       status: state.status,
       repo,
       workspaces: state.workspaces,
@@ -77,10 +78,10 @@ export function SyncPanel({ variant, t }) {
       cfgMsg: state.cfgMsg,
       setCfgForm: (v) => set('cfgForm', v),
       onSaveConfig: actions.saveConfig,
-    }),
+    })),
 
     // —— 操作 + 范围 ——
-    h(RunControls, {
+    h(Bounded, { area: '操作与范围' }, h(RunControls, {
       direction: state.direction,
       setDirection: (v) => set('direction', v),
       running: state.running,
@@ -108,10 +109,10 @@ export function SyncPanel({ variant, t }) {
       setArchiveFilter: (v) => set('archiveFilter', v),
       archiveOptions: selectArchiveOptions(),
       archivedCount: countArchived(state.sessions),
-    }),
+    })),
 
     // —— 逐单元状态 ——
-    h(UnitTable, {
+    h(Bounded, { area: '条目状态' }, h(UnitTable, {
       units: filteredUnits,
       allUnits: state.units,
       unitsReason: state.unitsReason,
@@ -122,10 +123,10 @@ export function SyncPanel({ variant, t }) {
       running: state.running,
       onToggleIgnore: actions.toggleIgnoreSession,
       onForce: actions.forceUnit,
-    }),
+    })),
 
     // —— 工作区 ——
-    h(WorkspaceList, {
+    h(Bounded, { area: '工作区' }, h(WorkspaceList, {
       includeWorkspace: state.includeWorkspace,
       setIncludeWorkspace: (v) => set('includeWorkspace', v),
       targetWorkspaces,
@@ -134,7 +135,7 @@ export function SyncPanel({ variant, t }) {
       onOpenIgnore: actions.openWsIgnore,
       onToggleIgnoreWorkspace: actions.toggleIgnoreWorkspace,
       onChangePath: actions.changeWorkspacePath,
-    }),
+    })),
 
     // —— 工作区忽略规则编辑器 ——
     state.wsIgnore ? h(WorkspaceIgnoreEditor, {
@@ -167,15 +168,20 @@ export function SyncPanel({ variant, t }) {
     state.busyMsg ? h('div', { className: 'dcs-err' }, state.busyMsg) : null,
 
     // —— 过程 ——
-    h('div', { className: 'dcs-sec' },
-      h('div', { className: 'dcs-lab' }, selectProgressLabel(state)),
-      h(LogView, { entries: state.entries })),
+    h(Bounded, { area: '过程日志' },
+      h('div', { className: 'dcs-sec' },
+        h('div', { className: 'dcs-lab' }, selectProgressLabel(state)),
+        h(LogView, { entries: state.entries }))),
 
     // —— 上次结果 ——
-    state.runSummary && !state.running ? h(RunResultCard, { runSummary: state.runSummary, res }) : null,
+    // 上次结果：这次事故就是这块崩的。分区隔离后，即使它再崩，
+    // 上面所有区块照常可用，用户只看到「『上次结果』显示失败」。
+    state.runSummary && !state.running
+      ? h(Bounded, { area: '上次结果' }, h(RunResultCard, { runSummary: state.runSummary, res }))
+      : null,
 
     // —— 冲突裁决 ——
-    h(ConflictPanel, {
+    h(Bounded, { area: '冲突裁决' }, h(ConflictPanel, {
       pending: state.pending,
       decisions: state.decisions,
       setDecisions: (v) => set('decisions', v),
@@ -192,7 +198,7 @@ export function SyncPanel({ variant, t }) {
       onApplyBulk: actions.applyBulk,
       onApply: actions.applyDecisions,
       onDiscard: actions.discardPending,
-    }),
+    })),
 
     state.status && !state.status.remote && !(repo && repo.remoteHead)
       ? h('div', { className: 'dcs-note' }, '尚未配置远端仓库。点击「开始推送」将通过 gh 自动创建或复用私有仓库。')

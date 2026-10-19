@@ -185,7 +185,12 @@ function collectModules(clientRoot, entryId) {
     } catch {
       throw new Error(`找不到客户端模块 ${id}（期望文件：${abs}）`);
     }
-    if (/\bimport\s*\(/.test(source)) throw new Error(`${id} 使用了动态 import()，客户端 bundle 只允许静态相对 import`);
+    // 注意：JSDoc 里的 `import('...')` 类型引用也会命中这条正则（踩过），
+    // 所以报错里直接提醒可能是注释。
+    if (/\bimport\s*\(/.test(source)) {
+      throw new Error(`${id} 使用了动态 import()，客户端 bundle 只允许静态相对 import`
+        + '（若只在 JSDoc 类型注释里，改成普通注释或去掉该写法）');
+    }
 
     const parsed = parseModule(source, id);
     for (const imp of parsed.imports) {

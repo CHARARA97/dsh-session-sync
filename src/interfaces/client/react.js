@@ -21,3 +21,11 @@ export function useRef(...args) { return React.useRef(...args); }
 export function useMemo(...args) { return React.useMemo(...args); }
 export function useCallback(...args) { return React.useCallback(...args); }
 export function useEffect(...args) { return React.useEffect(...args); }
+
+/**
+ * Component 基类 —— 只给错误边界用。
+ *
+ * React 的错误边界必须是类组件（`getDerivedStateFromError` / `componentDidCatch`
+ * 没有 hooks 等价物）。除这一点之外，整个客户端仍只用函数组件。
+ */
+export const Component = React.Component;
