@@ -1,5 +1,31 @@
 # 变更记录
 
+## 未发布
+
+### 修复
+
+- **工作区推送出现大量「本机已删除」假冲突**。影子仓库的 `info/exclude` 会排除
+  嵌套 git 仓库与依赖目录（设计如此），但工作区侧的 `ignore` 判定被写死成
+  `() => false`，这些路径仍然进入三方比较：local 树里没有它们（git 根本没 add），
+  远端树里却有历史内容 → 判成 A9「本机已删除」。真实数据上一次性冒出 155 项。
+  用户选择「同步删除到远端」也无效：该情形下代码会先查远端是否还有这个文件，
+  而冲突本身就是因为"远端有、本机没有"才产生的，逻辑自相矛盾。
+
+  修复：新增 `makeExcludeIgnore()`，用**一次** `git ls-files --others --ignored
+  --exclude-standard --directory` 批量问清被排除的路径，之后同步查 Set
+  （`readSnapshot` 的 `ignore(p)` 是同步调用，不能逐个 spawn git）。
+  判定交给 git 自己，与 `domain/ignore.js` 已写明的原则一致：匹配只有一份实现。
+
+  验证：真实 `~/.dsh` 上冲突 155 → 0，`push` 由 `ok:false` 变为 `ok:true`，
+  `default-workspace` 由 155 项 `delete-local` 变为 `upToDate`。
+
+### 测试
+
+- 新回归用例：目录变成嵌套 git 仓库后被排除，远端历史内容不得变成
+  「本机已删除」冲突。**注意构造要点**：必须先让远端有过这些文件，
+  再把它们从影子仓库索引里移除（`git rm --cached`）——`info/exclude`
+  不影响已跟踪文件，少了这一步测试会假绿。
+
 ## 1.3.1
 
 ### 修复

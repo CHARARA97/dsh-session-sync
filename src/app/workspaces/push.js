@@ -15,6 +15,53 @@ import { logTransfer } from '../log-transfer.js';
 import { isWorkspaceIgnored } from '../prefs.js';
 
 /**
+ * 造一个「这个路径被影子仓库排除」的判定函数。
+ *
+ * 为什么问 git 而不是自己解析 `info/exclude`：
+ * `domain/ignore.js` 已经写明原则 —— 匹配只有 git 一份实现，自己在代码里再写
+ * 一遍 glob 会与 git 的真实语义分叉（那正是最难查的 bug）。
+ *
+ * `readSnapshot` 的 `ignore(p)` 是同步调用，所以这里**一次**批量问清所有被排除的
+ * 路径，之后用 Set 查；不能每个路径 spawn 一次 git。
+ *
+ * @param {(args:string[], opts?:object)=>Promise<object>} gitInRepo 绑定影子仓库的 git
+ * @param {string} worktree 工作树绝对路径
+ */
+function makeExcludeIgnore(gitInRepo, worktree) {
+  const ignored = new Set();
+
+  /** 批量问 git：工作树里所有「存在但被排除」的路径 */
+  async function prime() {
+    // `ls-files --others --ignored --exclude-standard --directory` 列出被 exclude
+    // 规则命中的未跟踪文件；目录以 `dir/` 形式出现，因此路径判断要按前缀匹配。
+    const r = await gitInRepo(
+      ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
+      { cwd: worktree, timeoutMs: 300000 },
+    );
+    if (!ok(r)) return;
+    for (const item of String(r.out || '').split('\0')) {
+      const t = item.trim();
+      if (t) ignored.add(t.replace(/\/+$/, ''));
+    }
+  }
+
+  const isIgnored = (rel) => {
+    const p = String(rel || '').replace(/^\/+/, '');
+    if (!p) return false;
+    if (ignored.has(p)) return true;
+    // 目录条目（`chillfocus/`）要覆盖它下面的所有文件
+    let cut = p.lastIndexOf('/');
+    while (cut > 0) {
+      if (ignored.has(p.slice(0, cut))) return true;
+      cut = p.lastIndexOf('/', cut - 1);
+    }
+    return false;
+  };
+
+  return Object.assign(isIgnored, { prime });
+}
+
+/**
  * @param {{git:object, fs:object, stores:object, host:object,
  *          deliverer:object, decisions?:Map, forced?:Map,
  *          record:Function|null, log?:Function,
@@ -144,6 +191,10 @@ export function createWorkspacePush({
       return { id: ws.id, title: label, path: realPath, outcome: 'pushed', committed, branch, nested: nested.length };
     }
 
+    // 先问清哪些路径被影子仓库排除（一次批量，见 makeExcludeIgnore）
+    const excluded = makeExcludeIgnore(gitFor, realPath);
+    await excluded.prime();
+
     // 已有远端 → 走和主数据一样的「交付提交」：本机项目文件不被改动。
     // 注意 gitFor 必须绑定**影子仓库**：主仓库的 git 会推错地方。
     const ctx = {
@@ -155,7 +206,12 @@ export function createWorkspacePush({
       label,
       decisions,
       forced,
-      ignore: () => false,
+      // 以前这里是 `() => false`：工作区侧的"本机认为它不参与"永远为假。
+      // 后果是影子仓库 info/exclude 里排除掉的路径（嵌套 git 仓库、依赖目录）
+      // 依然进入三方比较 —— local 树里没有它们（git 根本没 add），远端树里却有
+      // 历史内容，于是被判成 A9「本机已删除」，一次冒出 155 项假冲突。
+      // 现在把判定交回 git 自己（同 domain/ignore.js 的原则：匹配只有 git 一份实现）。
+      ignore: excluded,
       worktree: realPath,
       commitMessage: cfg.commitMessage,
     };

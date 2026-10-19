@@ -425,6 +425,61 @@ async function main() {
     assert.ok(lines.includes('vendor/inner'), '报告里应当列出具体路径');
   });
 
+  await step('回归：目录变成嵌套 git 仓库后被排除，远端历史内容不得变成「本机已删除」冲突', async () => {
+    // 真实事故：工作区里某个子目录先是普通目录（文件被同步到远端），
+    // 后来它 git init 成了独立仓库 → info/exclude 自动排除它 →
+    // 影子仓库 local 树里不再有那些文件，而远端树里还有历史内容。
+    // 工作区侧的 ignore 当时被写死成 `() => false`，于是每个文件都被判成
+    // A9「本机已删除」，一次冒出 155 项假冲突，用户点「删除」也无济于事。
+    const sub = path.join(PROJ_A, 'subproject');
+    fs.mkdirSync(sub, { recursive: true });
+    fs.writeFileSync(path.join(sub, 'a.md'), 'a\n');
+    fs.writeFileSync(path.join(sub, 'b.md'), 'b\n');
+
+    // ① 先作为普通目录推送：远端有了这些文件
+    const first = await engineA.execute({ direction: 'push', scope: 'all', includeWorkspace: true });
+    assert.equal(first.ok, true, `首次推送应当成功：${first.result?.error || ''}`);
+    const ls1 = await run('git', ['--git-dir', remoteDir, 'ls-tree', '-r', '--name-only', `ws/${WS_A}`]);
+    assert.ok(ls1.out.includes('subproject/a.md'), '首次推送应把 subproject 下的文件同步到远端');
+
+    // ② 再把它变成独立 git 仓库 → 会被自动排除
+    await run('git', ['init', '-q', '-b', 'main', sub]);
+    await run('git', ['config', 'user.email', 't@t'], { cwd: sub });
+    await run('git', ['config', 'user.name', 't'], { cwd: sub });
+    await run('git', ['add', '-A'], { cwd: sub });
+    await run('git', ['commit', '-qm', 'inner'], { cwd: sub });
+
+    // ③ 模拟真实事故的关键一步：影子仓库重建/换机器后，local 树里没有这些被排除的文件。
+    //    info/exclude 不影响**已跟踪**文件，所以必须显式把它们从索引里摘掉
+    //    （这正是"目录变成 git 仓库后被排除"的实际结果：它们再也不会被 add 回来）。
+    {
+      const { execFileSync } = await import('node:child_process');
+      const gd = path.join(homeA, 'workspace-repos', `${WS_A}.git`);
+      const g = (a) => execFileSync('git', ['--git-dir', gd, ...a], { cwd: PROJ_A, encoding: 'utf8' });
+      g(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', 'subproject']);
+      g(['commit', '-qm', 'drop subproject from index']);
+    }
+    // 让工作区产生真实改动，确保这次会走到三方比较
+    fs.writeFileSync(path.join(PROJ_A, 'keep.txt'), 'changed\n');
+
+    // ④ 再次推送：被排除的路径不该产生任何冲突
+    const second = await engineA.execute({ direction: 'push', scope: 'all', includeWorkspace: true });
+    const conflicts = (second.result?.conflicts) || [];
+    {
+      const { execFileSync } = await import('node:child_process');
+      const gd = path.join(homeA, 'workspace-repos', `${WS_A}.git`);
+      const show = (a, cwd) => { try { return execFileSync('git', ['--git-dir', gd, ...a], { encoding: 'utf8', cwd }); } catch { return ''; } };
+      const exclPath = path.join(gd, 'info', 'exclude');
+    }
+    // 诊断：把工作区结果打出来，看它到底走了哪条路径
+    const wsDbg = (second.result?.workspaces || []).find((w) => w.title === 'proj');
+    const phantom = conflicts.filter((c) => String(c.path || '').startsWith('subproject/'));
+    assert.deepEqual(phantom, [],
+      `被 info/exclude 排除的路径不该产生冲突，实际：${phantom.map((c) => `${c.reason} ${c.path}`).join(', ')}`);
+    assert.equal(second.ok, true, `不应因假冲突而失败：${second.result?.error || ''}`);
+    assert.equal(conflicts.filter((c) => c.reason === 'delete-local').length, 0, '不该出现 delete-local 假冲突');
+  });
+
   await step('路径重映射：记录里别的用户名的主目录会换成本机主目录', () => {
     const r = engineB.resolveWorkspacePath({ id: 'nope', path: '/home/someone-else/reports' }, { workspaceBase: '' });
     assert.equal(r.source, 'remapped');
