@@ -186,7 +186,18 @@ export async function planDelivery(snapshot, deps) {
         break;
 
       case ACTION.KEEP_REMOTE:
+        // 交付树天然保持远端的样子，无需叠加
+        break;
+
       default:
+        // 走到这里说明「状态 → 动作」表产出了一种本方向没实现的动作。
+        // 以前这里是 `default: break`，与 KEEP_REMOTE 混在一起 —— 新动作会被
+        // 静默当成"保持远端"，既不报错也不留痕。现在必须显式说出来。
+        plan.notes.push({
+          level: 'warn',
+          stage: 'deliver',
+          text: `${unit.path}：动作「${action}」在推送方向没有实现，已跳过（请报此问题）。`,
+        });
         break;
     }
   }
@@ -276,7 +287,16 @@ export async function planRetrieval(snapshot, deps) {
         break;
 
       case ACTION.PASSTHROUGH:
+        plan.passthrough.push(unit.path);
+        break;
+
       default:
+        // 同上：取回方向没实现的动作用 passthrough 兜底，但必须留痕
+        plan.notes.push({
+          level: 'warn',
+          stage: 'pull',
+          text: `${unit.path}：动作「${action}」在取回方向没有实现，已交给 git（请报此问题）。`,
+        });
         plan.passthrough.push(unit.path);
         break;
     }

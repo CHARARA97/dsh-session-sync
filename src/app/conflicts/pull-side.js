@@ -39,6 +39,70 @@ export function createPullSide({
    * 重新走一次合并，让 git 重新产生这些冲突，然后 `--ours` / `--theirs` / 复制留档，
    * 最后清理未合并项并提交 —— 绝不把冲突标记提交进去。
    */
+  /**
+   * 「两版均保留」的落地。
+   *
+   * 以前这里是 46 行、缩进错位的嵌套 if/else（内层 if 比外层缩进还浅），
+   * 读起来像两个独立分支。会话日志与普通文件的共同点只有「保留本机版本」，
+   * 之后的动作毫无交集，所以拆成两条早退路径。
+   */
+  async function applyBoth({ log, gitFn, c, pending, workdir, mergeStarted, result, kindLabel, label, rel }) {
+    async function keepLocal() {
+      if (!mergeStarted) return;
+      await gitFn(['checkout', '--ours', '--', rel]);
+      await gitFn(['add', '--', rel]);
+    }
+
+    if (c.kind === 'session-log' && c.sessionId) {
+      await keepLocal();
+      const imported = await importRemoteSession({ log, gitFn, c, pending });
+      if (!imported) {
+        pushIssue(result, 'import-session-failed', { path: rel });
+        log.error('resolve', `${rel}: 无法导入远端会话，「两版均保留」失败。`);
+        return;
+      }
+      log.info('resolve', `${kindLabel} 会话 ${label}：本机版本保留，远端版本已导入为新会话 ${imported.id}。`);
+      result.both.push({ id: c.id, newSessionId: imported.id, newPath: imported.rel });
+      return;
+    }
+
+    await keepLocal();
+    // 没有留档远端版本就没法"另存一份"—— 明确报错，绝不让 path.join(null) 抛出来
+    if (!c.theirsCopy) {
+      pushIssue(result, 'no-theirs-copy', { path: rel, detail: '请改用其他裁决' });
+      log.error('resolve', `${rel}：没有留存远端版本，「两版均保留」不可用。`);
+      return;
+    }
+    const copyRel = rel + `.remote-${ts()}`;
+    copyPendingFile(pending, c.theirsCopy, path.join(workdir, copyRel));
+    await gitFn(['add', '-f', '--', copyRel]);
+    log.info('resolve', `${kindLabel} ${rel}：本机版本保留，远端版本另存为 ${copyRel}。`);
+    result.both.push({ id: c.id, newPath: copyRel });
+  }
+
+  /**
+   * 把远端版本另存为一个新会话。
+   * 失败返回 null —— 原因可能是读不到留档、写盘失败或 `git add` 失败，
+   * 所以只在这里记一条真实原因，界面上那句概括交给调用方。
+   * @returns {Promise<{id:string, rel:string}|null>}
+   */
+  async function importRemoteSession({ log, gitFn, c, pending }) {
+    try {
+      const theirsBuf = c.theirsCopy ? fs.read(path.join(pending.dir, c.theirsCopy)) : null;
+      if (!theirsBuf) return null;
+      const newId = newSessionId();
+      const newPath = duplicateSessionToDisk(theirsBuf, newId, path.basename(c.path));
+      if (!newPath) return null;
+      const newRel = normRel(path.relative(home, newPath));
+      await gitFn(['add', '-f', '--', newRel]);
+      registerSessionInWorkspace(c.sessionId, newId);
+      return { id: newId, rel: newRel };
+    } catch (e) {
+      log.warn('resolve', `${c.path}: 导入远端会话时出错：${String(e?.message || e)}`);
+      return null;
+    }
+  }
+
   async function resolveInRepo(log, cfg, pending, conflicts, choiceMap, result, ctx) {
     const { repo = 'main', gitdir = null, worktree = null, kindLabel = '主数据' } = ctx;
     const gitFn = (args, opts = {}) => (gitdir ? git.inRepo(gitdir, worktree, args, opts) : git.run(args, opts));
@@ -109,48 +173,7 @@ export function createPullSide({
         }
 
         if (effect === EFFECTS.BOTH) {
-        if (c.kind === 'session-log' && c.sessionId) {
-          if (mergeStarted) { await gitFn(['checkout', '--ours', '--', rel]); await gitFn(['add', '--', rel]); }
-          let newId = null;
-          let newRel = null;
-          try {
-            const theirsBuf = c.theirsCopy ? fs.read(path.join(pending.dir, c.theirsCopy)) : null;
-            if (theirsBuf) {
-              newId = newSessionId();
-              const newPath = duplicateSessionToDisk(theirsBuf, newId, path.basename(rel));
-              if (newPath) {
-                newRel = normRel(path.relative(home, newPath));
-                await gitFn(['add', '-f', '--', newRel]);
-                registerSessionInWorkspace(c.sessionId, newId);
-              }
-            }
-          } catch (e) {
-            // 失败原因不一定是"日志无法解析"（可能是 add 失败、写盘失败……），
-            // 打日志说真话，界面上那句概括留给用户看。
-            newRel = null;
-            log.warn('resolve', `${rel}: 导入远端会话时出错：${String(e?.message || e)}`);
-          }
-          if (newRel) {
-            log.info('resolve', `${kindLabel} 会话 ${label}：本机版本保留，远端版本已导入为新会话 ${newId}。`);
-            result.both.push({ id: c.id, newSessionId: newId, newPath: newRel });
-          } else {
-            pushIssue(result, 'import-session-failed', { path: rel });
-            log.error('resolve', `${rel}: 无法导入远端会话，「两版均保留」失败。`);
-          }
-        } else {
-          if (mergeStarted) { await gitFn(['checkout', '--ours', '--', rel]); await gitFn(['add', '--', rel]); }
-          // 没有留档远端版本就没法"另存一份"—— 明确报错，绝不让 path.join(null) 抛出来
-          if (!c.theirsCopy) {
-            pushIssue(result, 'no-theirs-copy', { path: rel, detail: '请改用其他裁决' });
-            log.error('resolve', `${rel}：没有留存远端版本，「两版均保留」不可用。`);
-            continue;
-          }
-          const copyRel = rel + `.remote-${ts()}`;
-          copyPendingFile(pending, c.theirsCopy, path.join(workdir, copyRel));
-          await gitFn(['add', '-f', '--', copyRel]);
-          log.info('resolve', `${kindLabel} ${rel}：本机版本保留，远端版本另存为 ${copyRel}。`);
-          result.both.push({ id: c.id, newPath: copyRel });
-        }
+          await applyBoth({ log, gitFn, c, pending, workdir, mergeStarted, result, kindLabel, label, rel });
           result.resolved.push({ id: c.id, choice });
           continue;
         }

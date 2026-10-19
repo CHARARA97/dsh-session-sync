@@ -6,6 +6,10 @@
  *
  * 判定顺序**本身就是规格** —— 逐条照抄旧实现 `lib/engine.js` 的 `classifyState`。
  * 顺序错了会改变行为，例如把 `same(l, b)` 提到删除分支之前，A11 就会被误判成 A3。
+ *
+ * 注意：**本函数不产出 A10（双方均已删除）**。第一行 `same(l, r)` 对「两边都不存在」
+ * 成立，会直接返回 A1；原来那行 `if (b && !l && !r) return 'A10'` 是死代码，已删除。
+ * A10 的编号与文案保留（`STATE_LABEL`），因为旧版本记录与界面可能还引用它。
  */
 
 /**
@@ -13,7 +17,7 @@
  * @param {{sha:string, mode?:string}|null} b 共同祖先版本
  * @param {{sha:string, mode?:string}|null} l 本端版本
  * @param {{sha:string, mode?:string}|null} r 远端版本
- * @returns {'A1'|'A2'|'A3'|'A4'|'A6'|'A7'|'A8'|'A9'|'A10'|'A11'|'A12'|'A13'}
+ * @returns {'A1'|'A2'|'A3'|'A4'|'A6'|'A7'|'A8'|'A9'|'A11'|'A12'|'A13'}
  */
 export function classifyState(b, l, r) {
   const same = (x, y) => Boolean(x && y && x.sha === y.sha) || (!x && !y);
@@ -23,7 +27,6 @@ export function classifyState(b, l, r) {
   if (!b && l && r) return 'A8';                      // 双方独立新增同一 id
   if (b && !l && r) return same(r, b) ? 'A9' : 'A12'; // 本端删除（远端未改 / 远端也改了）
   if (b && l && !r) return same(l, b) ? 'A11' : 'A13';// 远端删除（本端未改 / 本端也改了）
-  if (b && !l && !r) return 'A10';                    // 双方都删除
   if (same(l, b)) return 'A3';                        // 仅远端改
   if (same(r, b)) return 'A2';                        // 仅本端改
   return 'A4';                                        // 两边都改 —— 是否可拼接交给内容层
@@ -40,7 +43,7 @@ export const STATE_LABEL = Object.freeze({
   A7: '远端新增',
   A8: '双方各自新增',
   A9: '本机已删除',
-  A10: '双方均已删除',
+  A10: '双方均已删除',          // 保留编号：分类器不产出，见上方说明
   A11: '远端已删除',
   A12: '本机已删除·远端已修改',
   A13: '远端已删除·本机已修改',

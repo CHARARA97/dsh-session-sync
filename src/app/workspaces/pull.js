@@ -48,6 +48,16 @@ export function createWorkspacePull({
 
     const resolved = resolveRealPath(ws, cfg);
     const realPath = resolved.path;
+  /**
+   * 工作区结果的统一构造（与 push 侧同一模式）。
+   *
+   * 原来这里的 14 个返回点各抄一遍 { id, title, path, outcome }。
+   * 收敛到一处后，"取回有哪些结局"直接看 done(...) 的调用点即可。
+   */
+  const done = (outcome, extra = {}) => ({
+    id: ws.id, title: label, path: realPath, outcome, ...extra,
+  });
+
     if (!realPath) {
       progress.error('ws', `${kindLabel}没有可用路径。`);
       return { id: ws.id, title: label, path: null, outcome: 'error', error: 'no-path' };
@@ -56,13 +66,13 @@ export function createWorkspacePull({
       progress.info('ws', `${kindLabel}记录路径 ${resolved.recorded} 不存在，已按本机主目录调整为 ${realPath}`);
     }
     try { fs.mkdirp(realPath); } catch {
-      return { id: ws.id, title: label, path: realPath, outcome: 'error', error: 'mkdir' };
+      return done('error', { error: 'mkdir' });
     }
 
     const mirror = await ensureMirror(ws, realPath, cfg);
     if (!mirror.ok) {
       progress.error('ws', `${kindLabel}：${mirror.error}`);
-      return { id: ws.id, title: label, path: realPath, outcome: 'error', error: mirror.error };
+      return done('error', { error: mirror.error });
     }
     const { gitdir, branch, nested } = mirror;
     const gitFor = (args, opts) => git.inRepo(gitdir, realPath, args, opts);
@@ -77,16 +87,16 @@ export function createWorkspacePull({
       if (!ok(probe) || String(probe.out).trim()) {
         const err = `读取远端失败：${clip(fetch.err || fetch.code)}`;
         progress.error('ws', `${kindLabel}${err}`);
-        return { id: ws.id, title: label, path: realPath, outcome: 'error', error: err };
+        return done('error', { error: err });
       }
       progress.info('ws', `${kindLabel}远端尚无该分支，无需取回。`);
-      return { id: ws.id, title: label, path: realPath, outcome: 'skipped', reason: 'no-remote' };
+      return done('skipped', { reason: 'no-remote' });
     }
 
     const remoteHead = await out(gitFor, ['rev-parse', '--verify', `refs/remotes/origin/${branch}`]);
     if (!remoteHead) {
       progress.info('ws', `${kindLabel}远端无内容。`);
-      return { id: ws.id, title: label, path: realPath, outcome: 'skipped', reason: 'no-remote' };
+      return done('skipped', { reason: 'no-remote' });
     }
 
     let localHead = await out(gitFor, ['rev-parse', '--verify', 'HEAD']);
@@ -96,17 +106,17 @@ export function createWorkspacePull({
       if (!ok(rs)) {
         const err = `取回失败：${clip(rs.err || rs.code)}`;
         progress.error('ws', `${kindLabel}${err}`);
-        return { id: ws.id, title: label, path: realPath, outcome: 'error', error: err };
+        return done('error', { error: err });
       }
       const ls = await gitFor(['ls-files', '-z']);
       const applied = ok(ls) ? String(ls.out).split('\0').map((s) => s.trim()).filter(Boolean) : [];
       progress.done('ws', `${kindLabel}已取回至 ${realPath}`);
-      return { id: ws.id, title: label, path: realPath, outcome: 'pulled', mode: 'reset', applied };
+      return done('pulled', { mode: 'reset', applied });
     }
 
     if (localHead === remoteHead) {
       progress.info('ws', `${kindLabel}已是最新。`);
-      return { id: ws.id, title: label, path: realPath, outcome: 'upToDate' };
+      return done('upToDate');
     }
 
     // 本机项目文件有未提交改动时，ff/merge 都会被 git 拒绝；先落一个本地快照。
@@ -122,12 +132,12 @@ export function createWorkspacePull({
       if (!ok(mg)) {
         const err = `快进失败：${clip(mg.err || mg.code)}`;
         progress.error('ws', `${kindLabel}${err}`);
-        return { id: ws.id, title: label, path: realPath, outcome: 'error', error: err };
+        return done('error', { error: err });
       }
       const after = await out(gitFor, ['rev-parse', '--verify', 'HEAD']);
       const applied = await changedFiles(gitFor, localHead, after);
       progress.done('ws', `${kindLabel}已快进至远端。`);
-      return { id: ws.id, title: label, path: realPath, outcome: 'pulled', mode: 'ff', applied };
+      return done('pulled', { mode: 'ff', applied });
     }
 
     progress.step('ws', `${kindLabel}合并远端改动`);
@@ -136,14 +146,14 @@ export function createWorkspacePull({
     });
     if (merged === 'conflict') {
       progress.error('ws', `${kindLabel}存在冲突，已中止合并，本机文件未改动。`);
-      return { id: ws.id, title: label, path: realPath, outcome: 'error', error: 'conflict' };
+      return done('error', { error: 'conflict' });
     }
-    if (merged === 'error') return { id: ws.id, title: label, path: realPath, outcome: 'error', error: 'merge' };
-    if (merged === 'uptodate') return { id: ws.id, title: label, path: realPath, outcome: 'upToDate' };
+    if (merged === 'error') return done('error', { error: 'merge' });
+    if (merged === 'uptodate') return done('upToDate');
     const after = await out(gitFor, ['rev-parse', '--verify', 'HEAD']);
     const applied = await changedFiles(gitFor, localHead, after);
     progress.done('ws', `${kindLabel}已与远端合并。`);
-    return { id: ws.id, title: label, path: realPath, outcome: 'pulled', mode: 'merge', applied };
+    return done('pulled', { mode: 'merge', applied });
   }
 
   /**

@@ -253,7 +253,10 @@ export function caseLogText(reason) {
 
 /** 某个情形可用的裁决（含文案与效果）；未知情形退回内容类三选一 */
 export function optionsFor(reason) {
-  return CONFLICT_CASES[reason]?.options ?? CONTENT_OPTIONS;
+  // 未登记的情形返回空数组，**不能**退回内容类选项：
+  // 那会让界面显示「保留本机 / 采用远端 / 两版均保留」，而服务端的 assertChoice
+  // 会直接拒绝 —— 用户看着能选、点了必失败。宁可显示"没有可用选项"。
+  return CONFLICT_CASES[reason]?.options ?? [];
 }
 
 /**

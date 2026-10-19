@@ -110,7 +110,10 @@ export function createDeliverySide({
     // 采用远端：落到本机工作树
     for (const { c, both } of takeRemote) {
       const exists = ok(await git.run(['cat-file', '-e', `${ref}:${c.path}`]));
-      if (both && c.kind === 'session-log' && c.sessionId && exists) {
+      // 四个条件合起来只表达一件事：「这需要一个新会话来容纳远端那一支」。
+      // 内联成四合一的可读性太差，命名后一眼能看出这是"会话版的两版均保留"。
+      const importAsNewSession = both && c.kind === 'session-log' && c.sessionId && exists;
+      if (importAsNewSession) {
         const shaRes = await git.run(['rev-parse', `${ref}:${c.path}`]);
         const blob = ok(shaRes) ? await readBlob(gf, String(shaRes.out).trim()) : null;
         const newId = newSessionId();

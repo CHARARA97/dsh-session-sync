@@ -736,30 +736,28 @@ async function main() {
     assert.ok(!/grid-template-columns:1fr 1fr/.test(SRC), '不应再出现不可收缩的 1fr 1fr');
   });
 
-  await step('结果卡：任何合法 result 形状都不得抛异常（曾经的空白页根因）', async () => {
-    // 真实事故：RunResultCard 写了 `tally.res.error`，而 tallyOutcomes 没有 res 字段。
-    // 结果卡一渲染就抛 TypeError，插件没有错误边界 → 整块面板卸载成空白。
-    // 这里直接调用组件函数：渲染期异常在这个壳里会直接终止进程，必须先兜住。
-    const { RunResultCard } = await import('../../src/interfaces/client/components/RunResultCard.js');
-    const runSummary = { runId: 'r1', direction: 'pull', scope: 'session', durationMs: 4200, error: null };
+  await step('结果卡只访问 tallyOutcomes 真实存在的字段（曾经的空白页根因）', () => {
+    // 真实事故：写成 `tally.res.error`，而 tallyOutcomes 没有 res 字段，
+    // 渲染期抛 TypeError → 没有错误边界 → 整块面板空白。
+    //
+    // 不直接 import 源文件：它会 `import React from 'react'`，而 react 由宿主提供，
+    // Node 直接解析必然失败（换台机器就会变成假红）。改成**源码契约**：
+    // 扫描 RunResultCard 里所有 `tally.<name>` 访问，逐个对照真实返回字段。
+    const src = fs.readFileSync(
+      path.join(here, '..', '..', 'src', 'interfaces', 'client', 'components', 'RunResultCard.js'), 'utf8');
+    const allowed = ['total', 'ok', 'skip', 'warn', 'error', 'byOutcome', 'failed'];
+    const accessed = [...src.matchAll(/\btally\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]);
+    assert.ok(accessed.length > 0, '没有找到对 tally 的访问，扫描规则可能失效了');
+    const bad = [...new Set(accessed)].filter((k) => !allowed.includes(k));
+    assert.deepEqual(bad, [],
+      `结果卡访问了 tallyOutcomes 不返回的字段：${bad.join(', ')}；`
+      + `真实字段是 ${allowed.join(', ')}`);
 
-    const shapes = {
-      'result 为 null': null,
-      '没有 workspaces': { applied: [], merged: [] },
-      '工作区全部成功': { workspaces: [{ id: 'a', outcome: 'pushed' }] },
-      '工作区有失败': { workspaces: [{ id: 'a', outcome: 'error', error: 'merge' }] },
-      '工作区待裁决与忽略': { workspaces: [{ id: 'a', outcome: 'held' }, { id: 'b', outcome: 'ignored' }] },
-      '有写入与推送': { applied: [{ added: true }, {}], merged: [{}], pushed: [{ repo: 'main' }] },
-    };
-    for (const [name, res] of Object.entries(shapes)) {
-      try {
-        RunResultCard({ runSummary, res });
-      } catch (err) {
-        assert.fail(`「${name}」时结果卡渲染抛异常：${err && err.message}`);
-      }
-    }
-    // runSummary 为空时不应渲染
-    assert.equal(RunResultCard({ runSummary: null, res: null }), null, '没有上次结果时不该渲染');
+    // 反向：tallyOutcomes 的字段集合本身也被钉住（防止有人给它改名）
+    const outcomesSrc = fs.readFileSync(
+      path.join(here, '..', '..', 'src', 'domain', 'outcomes.js'), 'utf8');
+    assert.ok(/const tally = \{ total: list\.length, ok: 0, skip: 0, warn: 0, error: 0, byOutcome: \{\}, failed: \[\] \}/.test(outcomesSrc),
+      'tallyOutcomes 的返回字段变了：上面的 allowed 列表要同步更新');
   });
 
   await step('错误边界：子组件抛错时只有该区域降级，其余照常渲染', () => {

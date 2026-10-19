@@ -211,15 +211,24 @@ await step('每条结果都有唯一代号、合法级别与中文说法', () =>
 });
 
 await step('工作区用例产生的每个 outcome 都已登记', () => {
+  // 工作区侧有两种写法，都要扫到：
+  //   1. 直接返回字面量：`{ outcome: 'ignored' }`（只有"寄存器路径"和"无 path"两处这样写）
+  //   2. 统一构造器：`done('pushed', {...})`，含三元 `done(cond ? 'held' : 'upToDate', ...)`
   const found = new Map();
-  const re = /outcome:\s*(?:held && held\.length \? '([a-zA-Z]+)' : '([a-zA-Z]+)'|'([a-zA-Z]+)')/g;
+  const patterns = [
+    /\boutcome:\s*'([a-zA-Z-]+)'/g,
+    // `(?<!\\.)` 排除 `progress.done('ws', …)` 这类属性调用（那是过程日志的 stage 名）
+    /(?<!\.)\bdone\(\s*(?:[^,()]*?\?\s*'([a-zA-Z-]+)'\s*:\s*'([a-zA-Z-]+)'|'([a-zA-Z-]+)')/g,
+  ];
   for (const name of fs.readdirSync(WS_DIR)) {
     if (!name.endsWith('.js')) continue;
     const code = fs.readFileSync(path.join(WS_DIR, name), 'utf8');
-    re.lastIndex = 0;
-    let m;
-    while ((m = re.exec(code))) {
-      for (const v of [m[1], m[2], m[3]]) if (v) found.set(v, name);
+    for (const re of patterns) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(code))) {
+        for (const v of m.slice(1)) if (v) found.set(v, name);
+      }
     }
   }
   assert.ok(found.size >= 5, `只找到 ${found.size} 种结果，扫描规则是不是失效了？`);
