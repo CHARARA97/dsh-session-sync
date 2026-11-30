@@ -11,10 +11,19 @@ import { normRel } from '../shared/paths.js';
 
 /**
  * 把范围翻译成一串主仓库相对路径。
- * all → 整个仓库；session → 选中会话的目录 + 投影缓存 + 工作区登记表。
+ * all → 整个仓库；session → 选中会话的目录 + 投影缓存 + 工作区登记表 + 附件对象。
+ *
+ * 附件对象必须一起搬：会话日志里的图片/文件 block 只存内容寻址的 `attachmentId`，
+ * 真实字节在 `attachments/v1/{objects,file-objects}` 下。少搬它们，换机后 DSH 每次
+ * 构造请求都要读历史里的图片 → `AttachmentError(ATTACHMENT_NOT_FOUND)`，而该错误会被
+ * 上层包装成 `TRANSPORT`，用户看到的是"传输失败"、重试永远失败。
+ *
+ * `attachmentPathsOf` 由调用方注入（domain 不读盘）：返回 `{ paths, missing }`，
+ * 其中 `missing` 是本机已经不存在的附件 sha256 —— 这些必须**显式报告**，
+ * 否则用户会以为推送成功、到新机才发现会话打不开。
  */
-export function resolveMainPaths({ scope, sessionIds }, { sessions, home, exists, projCachePath }) {
-  if (scope === 'all') return { mode: 'all', paths: [], sessionIds: [] };
+export function resolveMainPaths({ scope, sessionIds }, { sessions, home, exists, projCachePath, attachmentPathsOf }) {
+  if (scope === 'all') return { mode: 'all', paths: [], sessionIds: [], attachments: { total: 0, missing: [] } };
 
   const ids = Array.isArray(sessionIds) ? sessionIds.filter(Boolean) : [];
   if (!ids.length) throw new Error('请选择至少一个会话，或改为「全部会话」。');
@@ -22,16 +31,31 @@ export function resolveMainPaths({ scope, sessionIds }, { sessions, home, exists
   const picked = sessions.filter((s) => ids.includes(s.id));
   const paths = new Set();
   const found = new Set();
+  const missingAttachments = [];
+  let attachmentTotal = 0;
   for (const s of picked) {
     found.add(s.id);
     paths.add(s.relDir);
     const pc = projCachePath(s.id);
     if (pc && exists(pc)) paths.add(normRel(path.relative(home, pc)));
+
+    const att = attachmentPathsOf ? attachmentPathsOf(s) : null;
+    if (att) {
+      for (const rel of att.paths || []) paths.add(rel);
+      for (const sha of att.missing || []) missingAttachments.push(sha);
+      attachmentTotal += (att.paths || []).length + (att.missing || []).length;
+    }
   }
   paths.add('storages/workspace.json');
 
   const missing = ids.filter((id) => !found.has(id));
-  return { mode: 'session', paths: [...paths], sessionIds: [...found], missing };
+  return {
+    mode: 'session',
+    paths: [...paths],
+    sessionIds: [...found],
+    missing,
+    attachments: { total: attachmentTotal, missing: missingAttachments },
+  };
 }
 
 /** 提交信息里那句"范围" */

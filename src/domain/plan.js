@@ -16,6 +16,7 @@ import { decisionKey } from './decisions.js';
 import { inspectSessionLog, mergeSessionLog } from './session-log.js';
 import { isSuperset } from './session-guard.js';
 import { looksBinary } from './unit.js';
+import { mergeWorkspaceRegistry } from './registry-merge.js';
 
 /**
  * @typedef {object} PlanDeps
@@ -72,6 +73,24 @@ export async function mergeUnitContent(deps, unit) {
       ok: false,
       reason: m.reason === 'divergent' ? 'divergent-session-history' : m.reason,
     };
+  }
+
+  if (unit.kind === 'registry') {
+    // 工作区登记表：按集合语义三方合并。这一步不产生"待裁决" ——
+    // 「每个会话属于哪个工作区」本来就该是并集，让人去两个 JSON 之间挑一个
+    // 才是错的（挑掉的那一侧就永久丢登记，DSH 侧无法补救）。
+    //
+    // 但**无共同历史时不做**：那时两侧登记表可能属于完全不同的仓库/机器，
+    // "并集"会把互不相关的工作区混在一起。这种情况仍交由人裁决。
+    if (!unit.base) return { ok: false, reason: 'no-common-base' };
+    const baseBuf = await deps.readBlob(unit.base.sha);
+    const m = mergeWorkspaceRegistry(
+      baseBuf ? baseBuf.toString('utf8') : '',
+      oursBuf.toString('utf8'),
+      theirsBuf.toString('utf8'),
+    );
+    if (m.ok) return { ok: true, content: Buffer.from(m.text, 'utf8') };
+    return { ok: false, reason: 'no-common-base', detail: m.reason };
   }
 
   if (unit.kind === 'text' && !looksBinary(oursBuf) && !looksBinary(theirsBuf)) {

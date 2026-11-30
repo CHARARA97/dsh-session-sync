@@ -21,6 +21,7 @@ import { readBlob } from './git.js';
 import { createThreeWayMerge } from './text-merge.js';
 import { decisionMap, pathIsMuted, pendingPathSet } from './prefs.js';
 import { workspaceTargets } from './scope.js';
+import { attachmentsMissingFor } from './attachments.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, host:object, home:string,
@@ -87,6 +88,8 @@ export function createPull({ git, fs, stores, host, home, zstd, repoSetup, works
       skipped: [],
       workspaces: [],
       pendingId: null,
+      /** 取回后仍然读不到的附件对象 sha256 —— 有它就说明某些会话还是打不开 */
+      missingAttachments: [],
     };
     const store = stores.createPending();
 
@@ -141,6 +144,33 @@ export function createPull({ git, fs, stores, host, home, zstd, repoSetup, works
       progress.done('end', '本机已与远端对齐。');
     }
     return result;
+  }
+
+  /**
+   * 取回收尾：本次判定涉及的会话，历史里引用的附件对象是否都真的到本机了。
+   *
+   * 必须显式报告。附件没跟着过来时 DSH 不会说"缺附件"，而是等用户下次发消息
+   * 才抛 `AttachmentError(ATTACHMENT_NOT_FOUND)`，再被上层包装成 `TRANSPORT` ——
+   * 界面上只有"传输失败"，与真实原因毫无关系。
+   */
+  function reportAttachmentGaps(progress, result, plan) {
+    const dirs = [...new Set(
+      (plan.units || [])
+        .filter((u) => u.kind === 'session-log')
+        .map((u) => path.dirname(u.path)),
+    )];
+    if (!dirs.length) return;
+    const got = attachmentsMissingFor(home, dirs, fs, zstd);
+    if (!got.missing.length) {
+      if (got.sessions) progress.info('pull', `附件：${got.sessions} 个会话引用的历史附件齐备。`);
+      return;
+    }
+    result.missingAttachments = got.missing;
+    const names = [...got.bySession.keys()].map((d) => path.basename(d));
+    progress.warn('pull',
+      `${got.bySession.size} 个会话缺少 ${got.missing.length} 个附件对象，取回后这些会话仍然无法继续：`
+      + `${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}`
+      + '（附件按内容寻址存放在 attachments/v1/{objects,file-objects} 下，需要单独找回）');
   }
 
   /** 取回主数据：算计划 → 快进或逐条保护合并 → 兜底 → 登记 */
@@ -213,6 +243,7 @@ export function createPull({ git, fs, stores, host, home, zstd, repoSetup, works
           await guardSessionLogs(progress, beforeLogs, result);
           result.localHeadAfter = String((await gitFor(['rev-parse', 'HEAD'])).out).trim();
           await computeApplied(result, snapshot.localHead);
+          reportAttachmentGaps(progress, result, plan);
           progress.done('pull', '已快进至远端。');
           return;
         }
@@ -323,6 +354,7 @@ export function createPull({ git, fs, stores, host, home, zstd, repoSetup, works
       progress.done('pull', '远端改动已并入本机。');
     }
     if (!holds.length) result.aligned = true;
+    reportAttachmentGaps(progress, result, plan);
   }
 
   /** 取回后工作树里实际变化的文件（修掉旧实现 `result.applied` 永远为空的毛病） */

@@ -69,7 +69,7 @@ export function createEngine({ home, overrides = {}, log = () => {} }) {
   const align = createAlign({ git, stores, repoSetup });
 
   const push = createPush({
-    git, fs, stores, host, home, deliverer, repoSetup, workspaceSync: workspaces,
+    git, fs, stores, host, home, zstd, deliverer, repoSetup, workspaceSync: workspaces,
     recordHeldUnits: (...a) => resolver.recordHeldUnits(...a),
   });
   const pull = createPull({

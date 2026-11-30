@@ -36,6 +36,10 @@ export function unitKindOf(rel) {
   if (isRegenerableCache(rel)) return 'cache';
   const p = normRel(rel);
   if (/(^|\/)(node_modules|workspace-repos)\//.test(p)) return 'binary';
+  // 工作区登记表要按语义合并（sessionIds 取集合三方合并），不能当普通文本逐行拼。
+  // 详见 domain/registry-merge.js 顶部说明：文本冲突一旦按「两边都留」处理，
+  // 远端那份登记就丢了，会话在新机上会落到「未分组」且界面无法补救。
+  if (p === 'storages/workspace.json') return 'registry';
   return 'text';
 }
 

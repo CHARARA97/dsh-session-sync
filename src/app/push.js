@@ -17,13 +17,14 @@ import { ok } from '../ports/git-port.js';
 import { logTransfer } from './log-transfer.js';
 import { resolveMainPaths, describeScope, workspaceTargets } from './scope.js';
 import { decisionMap, pathIsMuted } from './prefs.js';
+import { collectAttachments } from './attachments.js';
 
 /**
  * @param {{git:object, fs:object, stores:object, host:object, home:string,
  *          deliverer:object, repoSetup:object, workspaceSync:object,
  *          recordHeldUnits:Function}} deps
  */
-export function createPush({ git, fs, stores, host, home, deliverer, repoSetup, workspaceSync, recordHeldUnits }) {
+export function createPush({ git, fs, stores, host, home, zstd, deliverer, repoSetup, workspaceSync, recordHeldUnits }) {
   async function push(run, opts, cfg) {
     const progress = run.progress;
     const result = {
@@ -34,6 +35,8 @@ export function createPush({ git, fs, stores, host, home, deliverer, repoSetup, 
       conflicts: [],
       workspaces: [],
       pendingId: null,
+      /** 引用了但本机没有的附件对象 sha256（推送成功也打不开会话，必须让调用方看到） */
+      missingAttachments: [],
     };
     const store = stores.createPending();
 
@@ -62,7 +65,14 @@ export function createPush({ git, fs, stores, host, home, deliverer, repoSetup, 
     try {
       scope = resolveMainPaths(
         { scope: opts.scope, sessionIds: opts.sessionIds },
-        { sessions: host.localSessions(), home, exists: fs.exists, projCachePath: host.projCachePath },
+        {
+          sessions: host.localSessions(),
+          home,
+          exists: fs.exists,
+          projCachePath: host.projCachePath,
+          // 会话历史里引用的图片/文件对象必须一起搬，否则新机上会话打不开
+          attachmentPathsOf: (s) => collectAttachments(home, s, fs, zstd),
+        },
       );
     } catch (e) {
       result.error = String(e?.message || e);
@@ -70,6 +80,16 @@ export function createPush({ git, fs, stores, host, home, deliverer, repoSetup, 
     }
     if (scope.missing?.length) {
       progress.warn('scope', `${scope.missing.length} 个会话在本机不存在，已跳过：${scope.missing.join(', ')}`);
+    }
+    if (scope.attachments?.missing?.length) {
+      const list = scope.attachments.missing;
+      result.missingAttachments = list;
+      progress.warn('scope',
+        `有 ${list.length} 个附件不在本机，推送后新机上这个会话将无法打开：`
+        + `${list.slice(0, 3).map((s) => s.slice(0, 12)).join('、')}${list.length > 3 ? ' 等' : ''}`
+        + '（附件按内容寻址存放在 attachments/v1/ 下，请先让它们回到本机）');
+    } else if (scope.attachments?.total) {
+      progress.info('scope', `附件：随会话一并同步 ${scope.attachments.total} 个对象`);
     }
     if (scope.mode === 'all') progress.info('scope', '范围：全部会话与主数据（整个 DSH 数据目录）');
     else progress.info('scope', `范围：${scope.sessionIds.length} 个会话及工作区登记表`, { sessions: scope.sessionIds });

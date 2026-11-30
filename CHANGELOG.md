@@ -1,5 +1,33 @@
 # 变更记录
 
+## 未发布
+
+### 修复
+
+- **会话级同步不含附件对象，换机后带图会话彻底无法继续**。会话日志里的图片 /
+  文件 block 只存内容寻址的 `attachmentId`，真实字节在
+  `attachments/v1/{objects,file-objects}/<sha 前两位>/<sha>`。范围=会话时只搬
+  会话目录、投影缓存、`workspace.json`，附件根本没动。到新机后 DSH 每次构造请求
+  都要读历史里的图片 → `AttachmentError(ATTACHMENT_NOT_FOUND)` → 被
+  `dsh-llm-deepseek` 的兜底 `catch` 包装成 `LlmError("...transport failed",
+  "TRANSPORT")`：界面只有"传输失败"、重试 4 次全败，与真实原因毫无关系。
+  现在 session 范围会解析会话历史里引用的附件，把本机存在的对象一起提交。
+- **`storages/workspace.json` 冲突按「两边都留」处理，等于丢弃远端登记**。
+  这份文件是"哪个会话属于哪个工作区"的唯一事实来源，而 DSH 没有把已存在会话
+  挂回工作区的入口。文本冲突按「保留本机 + 远端另存 `.remote-<时间>`」处理时，
+  远端那份登记永久丢失：会话在新机落到「未分组」且界面无从补救。
+  现在这类文件按语义三方合并（集合取"改动侧生效"语义），不再需要人裁决；
+  无共同历史时不猜（仍交裁决，避免把互不相关的机器混在一起）。
+- **附件带不过去时全程静默**。推送照常显示成功，直到新机发消息才暴露。
+  现在 push 的 `result.missingAttachments` 与过程日志会明确指出缺了哪些附件；
+  pull 收尾会核对本次涉及会话的附件齐全性并同样报告。
+
+### 新增
+
+- `domain/session-attachments.js`：从会话日志提取附件引用并映射存储路径。
+- `domain/registry-merge.js`：`workspace.json` 的三方结构化合并。
+- `app/attachments.js`：push/pull 共用的附件齐全性检查。
+
 ## 1.3.2
 
 ### 修复
