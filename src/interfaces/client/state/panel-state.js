@@ -27,6 +27,8 @@ export function createInitialPanelState({ showSidebar = true } = {}) {
     entries: [],
     running: false,
     runSummary: null,
+    /** 最近一次 git 传输进度快照（来自 run summary，不写日志） */
+    transfer: null,
     pending: [],
     decisions: {},
     preview: null,

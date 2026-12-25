@@ -311,6 +311,17 @@ const CSS = `
 .dcs-log .l-step{color:var(--dsw-alias-state-business-primary);font-weight:600}
 .dcs-log .t{color:var(--dsw-alias-label-tertiary);margin-right:6px}
 
+/* 传输进度条：日志只留 100% 行，这里负责「还在动」的证据 */
+.dcs-transfer{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-markdown-code-block);font-size:11.5px}
+.dcs-transfer-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dcs-transfer-phase{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dcs-transfer-detail{color:var(--dsw-alias-label-secondary);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.dcs-transfer-track{height:6px;border-radius:999px;background:var(--dsw-alias-border-l2);overflow:hidden}
+.dcs-transfer-fill{height:100%;background:var(--dsw-alias-state-business-primary);transition:width .3s}
+.dcs-transfer-idle,.dcs-transfer-wait{font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+
 .dcs-cf{border-top:0.5px solid var(--dsw-alias-border-l2);padding-top:10px;margin-top:10px}
 .dcs-cf:first-of-type{border-top:0;padding-top:0;margin-top:0}
 .dcs-cf-h{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1206,6 +1217,8 @@ function createInitialPanelState({ showSidebar = true } = {}) {
     entries: [],
     running: false,
     runSummary: null,
+    /** 最近一次 git 传输进度快照（来自 run summary，不写日志） */
+    transfer: null,
     pending: [],
     decisions: {},
     preview: null,
@@ -1542,7 +1555,11 @@ function usePanelActions({ state, set }) {
         set('entries', (prev) => prev.concat(r.entries));
       }
       if (typeof r.running === 'boolean') set('running', r.running);
-      if (r.summary) set('runSummary', r.summary);
+      if (r.summary) {
+        set('runSummary', r.summary);
+        // 传输进度（git --progress 解析出来的快照）跟着 summary 一起走
+        set('transfer', r.summary.transfer || null);
+      }
     } catch { /* 轮询失败下一轮再试 */ }
   }, [set]);
 
@@ -1550,6 +1567,7 @@ function usePanelActions({ state, set }) {
     set('busyMsg', '');
     set('runSummary', null);
     set('entries', []);
+    set('transfer', null);
     sinceRef.current = 0;
     if (state.scope === 'session' && !state.selected.length) {
       set('busyMsg', '请先选择会话，或将范围改为「全部会话」。');
@@ -2229,6 +2247,164 @@ function LogView({ entries }) {
 
 exports.LogView = LogView;
       },
+      "./domain/transfer-progress.js": (exports, module, __req) => {
+/**
+ * git `--progress` 输出 → 结构化传输进度（纯函数）。
+ *
+ * 为什么要有它：`logTransfer` 原来把所有 1%–99% 的进度行都丢掉，只留 100% 行，
+ * 于是传输慢的几十分钟里过程日志一个字都不变 —— 用户只能盲等，分不清
+ * 「在传」和「卡死」。这里把 git 的输出解析成可展示的结构，**不写日志**
+ * （每 1% 一行会把日志淹掉），由 run 摘要把快照带给前端。
+ *
+ * git 的进度行形状（stderr，`\r` 刷新）：
+ *   Receiving objects:  87% (126/144), 42.5 MiB | 50.0 KiB/s
+ *   Resolving deltas:   35% (51/144)
+ *   Unpacking objects:  60% (86/144)
+ *   Writing objects:   100% (144/144), 42.5 MiB | 50.0 KiB/s, done.
+ *   remote: Counting objects: 100% (144/144), done.
+ */
+
+/** 已知的进度阶段名（其余带百分比的段——如服务端自定义——仍按阶段名接收）。 */
+const PHASES = new Set([
+  'Enumerating objects',
+  'Counting objects',
+  'Compressing objects',
+  'Receiving objects',
+  'Resolving deltas',
+  'Unpacking objects',
+  'Writing objects',
+]);
+
+const UNIT = { B: 1, KiB: 1024, MiB: 1048576, GiB: 1073741824, KB: 1000, MB: 1000000, GB: 1000000000 };
+
+/**
+ * `42.5 MiB` / `50.0 KiB` → 字节数（只认解析得到的，认不出给 null）。
+ * @param {string|null} text
+ * @returns {number|null}
+ */
+function parseSize(text) {
+  if (!text) return null;
+  const m = /^\s*([\d.]+)\s*([KMG]i?B|B)\s*$/i.exec(String(text));
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = UNIT[m[2]] ?? UNIT[m[2].toLowerCase()] ?? null;
+  if (!Number.isFinite(n) || unit === null) return null;
+  return Math.round(n * unit);
+}
+
+/**
+ * 解析一行 git 进度。不是进度行（或无法识别）返回 null。
+ *
+ * @param {string} line
+ * @returns {{phase:string, percent:number, done:number, total:number,
+ *            bytes:number|null, bytesText:string|null, speed:string|null, remote:boolean}|null}
+ */
+function parseTransferLine(line) {
+  const text = String(line || '').trim();
+  if (!text) return null;
+
+  const remote = /^remote:\s*/i.test(text);
+  const body = text.replace(/^remote:\s*/i, '');
+
+  const m = /^([A-Za-z]+(?: [A-Za-z]+)*):\s*(\d+)%\s*\((\d+)\/(\d+)\)\s*(?:,\s*(.*))?$/.exec(body);
+  if (!m) return null;
+  const phase = m[1];
+  if (!PHASES.has(phase)) return null;
+
+  const percent = Number(m[2]);
+  const done = Number(m[3]);
+  const total = Number(m[4]);
+  if (![percent, done, total].every(Number.isFinite)) return null;
+
+  // 尾部：`42.5 MiB | 50.0 KiB/s` 或 `42.5 MiB | 50.0 KiB/s, done.` 或 `done.`
+  const rest = (m[5] || '').replace(/,?\s*done\.?$/i, '').trim();
+  const [sizeText = null, speedText = null] = rest ? rest.split('|').map((s) => s.trim()) : [];
+
+  return {
+    phase,
+    percent,
+    done,
+    total,
+    bytes: parseSize(sizeText),
+    bytesText: sizeText,
+    speed: speedText || null,
+    remote,
+  };
+}
+
+/**
+ * 把「已过多少秒 + 百分比」换成一句人话的预计剩余。
+ * 只在有百分比且 > 0 时给估计；否则返回 null（前端就不显示）。
+ * @param {{percent?:number}|null} transfer
+ * @param {number} elapsedMs
+ * @returns {string|null}
+ */
+function estimateRemaining(transfer, elapsedMs) {
+  const pct = transfer?.percent;
+  if (!Number.isFinite(pct) || pct <= 0 || pct >= 100) return null;
+  const spent = Math.max(0, Number(elapsedMs) || 0);
+  if (!spent) return null;
+  const remaining = Math.round((spent * (100 - pct)) / pct / 1000);
+  if (!Number.isFinite(remaining) || remaining <= 0) return null;
+  if (remaining < 60) return `约 ${remaining} 秒`;
+  return `约 ${Math.ceil(remaining / 60)} 分钟`;
+}
+
+exports.parseSize = parseSize;
+exports.parseTransferLine = parseTransferLine;
+exports.estimateRemaining = estimateRemaining;
+      },
+      "./interfaces/client/components/TransferBar.js": (exports, module, __req) => {
+const { h } = __req("./interfaces/client/react.js");
+const { estimateRemaining } = __req("./domain/transfer-progress.js");
+/**
+ * 传输进度条：把 git `--progress` 的快照画出来。
+ *
+ * 过程日志刻意只留 100% 行（1% 一行会淹掉日志），所以慢传输时日志长时间不动。
+ * 这里补上「在动」的证据：阶段、百分比、字节、速率、预计剩余；
+ * 超过阈值没有任何进度更新时改为心跳文案 —— 避免用户把「在传」当「卡死」，
+ * 也避免像上次那样盲等 20 分钟、反复重试反而让传输从头开始。
+ */
+
+/** 超过这么久没有任何新进度/日志，就认为进入「等待远端」状态。 */
+const SILENT_MS = 10000;
+
+function TransferBar({ transfer, running, lastAt, startedAt }) {
+  if (!running) return null;
+  const now = Date.now();
+  const progressAt = transfer && typeof transfer.at === 'number' ? transfer.at : 0;
+  const lastActivity = Math.max(progressAt, typeof lastAt === 'number' ? lastAt : 0);
+  const silentMs = lastActivity ? now - lastActivity : 0;
+  const started = typeof startedAt === 'number' && startedAt > 0 ? startedAt : 0;
+
+  if (transfer) {
+    const pct = Math.max(0, Math.min(100, Number(transfer.percent) || 0));
+    const detail = [];
+    if (transfer.total) detail.push(`${transfer.done ?? 0}/${transfer.total}`);
+    if (transfer.bytesText) detail.push(transfer.bytesText);
+    if (transfer.speed) detail.push(transfer.speed);
+    const remaining = started ? estimateRemaining(transfer, now - started) : null;
+    if (remaining) detail.push(`预计 ${remaining}`);
+    return h('div', { className: 'dcs-transfer' },
+      h('div', { className: 'dcs-transfer-row' },
+        h('span', { className: 'dcs-transfer-phase' }, `${transfer.phase} ${pct}%`),
+        h('span', { className: 'dcs-transfer-detail' }, detail.join(' · '))),
+      h('div', { className: 'dcs-transfer-track' },
+        h('div', { className: 'dcs-transfer-fill', style: { width: pct + '%' } })),
+      silentMs > SILENT_MS
+        ? h('div', { className: 'dcs-transfer-idle' }, `已 ${Math.round(silentMs / 1000)} 秒没有新进度…`)
+        : null);
+  }
+
+  if (silentMs > SILENT_MS) {
+    return h('div', { className: 'dcs-transfer dcs-transfer-wait' },
+      `仍在等待远端响应（已 ${Math.round(silentMs / 1000)} 秒）…`);
+  }
+  return null;
+}
+
+exports.TransferBar = TransferBar;
+      },
       "./interfaces/client/components/RunResultCard.js": (exports, module, __req) => {
 const { h } = __req("./interfaces/client/react.js");
 const { outcomeLabel, errorLabel, tallyOutcomes } = __req("./domain/outcomes.js");
@@ -2504,6 +2680,7 @@ const { WorkspaceList } = __req("./interfaces/client/components/WorkspaceList.js
 const { WorkspaceIgnoreEditor } = __req("./interfaces/client/components/WorkspaceIgnoreEditor.js");
 const { Checkbox } = __req("./interfaces/client/components/Checkbox.js");
 const { LogView } = __req("./interfaces/client/components/LogView.js");
+const { TransferBar } = __req("./interfaces/client/components/TransferBar.js");
 const { RunResultCard } = __req("./interfaces/client/components/RunResultCard.js");
 const { ConflictPanel } = __req("./interfaces/client/components/ConflictPanel.js");
 const { Bounded } = __req("./interfaces/client/components/Bounded.js");
@@ -2653,6 +2830,13 @@ function SyncPanel({ variant, t }) {
     h(Bounded, { area: '过程日志' },
       h('div', { className: 'dcs-sec' },
         h('div', { className: 'dcs-lab' }, selectProgressLabel(state)),
+        // 传输进度：日志只留 100% 行，慢传输时它是「还在动」的唯一证据
+        h(TransferBar, {
+          transfer: state.transfer,
+          running: state.running,
+          lastAt: state.runSummary && state.runSummary.last ? state.runSummary.last.t : 0,
+          startedAt: state.runSummary ? state.runSummary.startedAt : 0,
+        }),
         h(LogView, { entries: state.entries }))),
 
     // —— 上次结果 ——

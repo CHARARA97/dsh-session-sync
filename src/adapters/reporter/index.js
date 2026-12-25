@@ -14,6 +14,8 @@ export class ProgressLog {
     this.limit = limit;
     this.entries = [];
     this.next = 1;
+    /** 最近一次 git 传输进度快照（由 app/log-transfer.js 更新，不写日志）。 */
+    this.transfer = null;
   }
 
   /**
@@ -94,6 +96,7 @@ export class RunState {
       durationMs: this.durationMs,
       error: this.error,
       last: this.progress.last(),
+      transfer: this.progress.transfer,
       result: this.result,
     };
   }

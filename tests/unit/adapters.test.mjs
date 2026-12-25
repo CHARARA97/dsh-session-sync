@@ -376,8 +376,9 @@ await step('reporter：环形上限、since 增量、n 单调、RunState.summary
   const s = run.summary();
   assert.deepEqual(Object.keys(s).sort(), [
     'direction', 'durationMs', 'error', 'finishedAt', 'last', 'reason',
-    'result', 'runId', 'running', 'scope', 'startedAt',
+    'result', 'runId', 'running', 'scope', 'startedAt', 'transfer',
   ]);
+  assert.equal(s.transfer, null, '未开始传输时 transfer 应为 null');
   assert.equal(s.runId, 'r1');
   assert.equal(s.direction, 'push');
   assert.equal(s.scope, 'all');

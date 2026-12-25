@@ -34,6 +34,7 @@ import { WorkspaceList } from './WorkspaceList.js';
 import { WorkspaceIgnoreEditor } from './WorkspaceIgnoreEditor.js';
 import { Checkbox } from './Checkbox.js';
 import { LogView } from './LogView.js';
+import { TransferBar } from './TransferBar.js';
 import { RunResultCard } from './RunResultCard.js';
 import { ConflictPanel } from './ConflictPanel.js';
 import { Bounded } from './Bounded.js';
@@ -171,6 +172,13 @@ export function SyncPanel({ variant, t }) {
     h(Bounded, { area: '过程日志' },
       h('div', { className: 'dcs-sec' },
         h('div', { className: 'dcs-lab' }, selectProgressLabel(state)),
+        // 传输进度：日志只留 100% 行，慢传输时它是「还在动」的唯一证据
+        h(TransferBar, {
+          transfer: state.transfer,
+          running: state.running,
+          lastAt: state.runSummary && state.runSummary.last ? state.runSummary.last.t : 0,
+          startedAt: state.runSummary ? state.runSummary.startedAt : 0,
+        }),
         h(LogView, { entries: state.entries }))),
 
     // —— 上次结果 ——

@@ -158,7 +158,11 @@ export function usePanelActions({ state, set }) {
         set('entries', (prev) => prev.concat(r.entries));
       }
       if (typeof r.running === 'boolean') set('running', r.running);
-      if (r.summary) set('runSummary', r.summary);
+      if (r.summary) {
+        set('runSummary', r.summary);
+        // 传输进度（git --progress 解析出来的快照）跟着 summary 一起走
+        set('transfer', r.summary.transfer || null);
+      }
     } catch { /* 轮询失败下一轮再试 */ }
   }, [set]);
 
@@ -166,6 +170,7 @@ export function usePanelActions({ state, set }) {
     set('busyMsg', '');
     set('runSummary', null);
     set('entries', []);
+    set('transfer', null);
     sinceRef.current = 0;
     if (state.scope === 'session' && !state.selected.length) {
       set('busyMsg', '请先选择会话，或将范围改为「全部会话」。');

@@ -115,6 +115,17 @@ export const CSS = `
 .dcs-log .l-step{color:var(--dsw-alias-state-business-primary);font-weight:600}
 .dcs-log .t{color:var(--dsw-alias-label-tertiary);margin-right:6px}
 
+/* 传输进度条：日志只留 100% 行，这里负责「还在动」的证据 */
+.dcs-transfer{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-markdown-code-block);font-size:11.5px}
+.dcs-transfer-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dcs-transfer-phase{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dcs-transfer-detail{color:var(--dsw-alias-label-secondary);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.dcs-transfer-track{height:6px;border-radius:999px;background:var(--dsw-alias-border-l2);overflow:hidden}
+.dcs-transfer-fill{height:100%;background:var(--dsw-alias-state-business-primary);transition:width .3s}
+.dcs-transfer-idle,.dcs-transfer-wait{font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+
 .dcs-cf{border-top:0.5px solid var(--dsw-alias-border-l2);padding-top:10px;margin-top:10px}
 .dcs-cf:first-of-type{border-top:0;padding-top:0;margin-top:0}
 .dcs-cf-h{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
